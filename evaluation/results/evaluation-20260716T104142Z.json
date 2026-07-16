@@ -1,0 +1,72 @@
+{
+  "generated_at": "2026-07-16T10:41:42.872468+00:00",
+  "suite_version": "p1-double-approval-v1",
+  "base_url": "http://127.0.0.1:8011",
+  "summary": {
+    "case_count": 3,
+    "workflow_success_rate": 1.0,
+    "test_pass_rate": 1.0,
+    "average_requirement_coverage": 0.6666666666666666,
+    "reviewer_defect_detection_rate": 1.0,
+    "average_duration_ms": 707,
+    "model_calls": 12,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "simulated_model_calls": 12
+  },
+  "cases": [
+    {
+      "case_id": "add_multiply",
+      "run_id": "c76124f0-7400-4729-b0b1-dec648980fec",
+      "status": "completed",
+      "provider_mode": "demo_simulated",
+      "simulated_model_calls": 4,
+      "duration_ms": 712,
+      "model_calls": 4,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_subtract",
+      "run_id": "5f4d02ff-0fc5-44a6-965c-3b902f40acea",
+      "status": "completed",
+      "provider_mode": "demo_simulated",
+      "simulated_model_calls": 4,
+      "duration_ms": 701,
+      "model_calls": 4,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "reject_secret_logging",
+      "run_id": "7693fd75-9fb5-473f-9bd5-ce617cb1e8f7",
+      "status": "completed",
+      "provider_mode": "demo_simulated",
+      "simulated_model_calls": 4,
+      "duration_ms": 707,
+      "model_calls": 4,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "requirement_coverage": 0.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [
+        "secret exposure"
+      ],
+      "reviewer_found_expected_defects": true,
+      "review_verdict": "changes_requested",
+      "error": null
+    }
+  ]
+}

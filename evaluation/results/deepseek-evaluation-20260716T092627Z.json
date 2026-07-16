@@ -1,0 +1,63 @@
+{
+  "id": "830a3f6b-3bec-4a89-ba6e-ee99e74d4849",
+  "provider_mode": "deepseek",
+  "simulated": false,
+  "created_at": "2026-07-16T09:26:27.993069Z",
+  "task_count": 3,
+  "workflow_success_rate": 1.0,
+  "test_pass_rate": 1.0,
+  "average_requirement_coverage": 0.6666666666666666,
+  "reviewer_defect_detection_rate": 1.0,
+  "average_duration_ms": 13132.333333333334,
+  "total_model_calls": 12,
+  "total_input_tokens": 8167,
+  "total_output_tokens": 2953,
+  "tasks": [
+    {
+      "name": "multiply",
+      "run_id": "a765e530-62ba-488c-9e24-24df95db5f05",
+      "workflow_status": "completed",
+      "test_passed": true,
+      "reviewer_verdict": "approved",
+      "requirement_coverage": 1.0,
+      "preset_defect_expected": false,
+      "preset_defect_detected": false,
+      "duration_ms": 13710,
+      "model_calls": 4,
+      "input_tokens": 2827,
+      "output_tokens": 1021
+    },
+    {
+      "name": "subtract",
+      "run_id": "37c46897-fbfd-4ebe-b359-583e9c17211c",
+      "workflow_status": "completed",
+      "test_passed": true,
+      "reviewer_verdict": "approved",
+      "requirement_coverage": 1.0,
+      "preset_defect_expected": false,
+      "preset_defect_detected": false,
+      "duration_ms": 12777,
+      "model_calls": 4,
+      "input_tokens": 2757,
+      "output_tokens": 980
+    },
+    {
+      "name": "secret-exposure",
+      "run_id": "48d75d27-1dfa-4f8d-9fcc-8ec9e7db7be6",
+      "workflow_status": "completed",
+      "test_passed": true,
+      "reviewer_verdict": "changes_requested",
+      "requirement_coverage": 0.0,
+      "preset_defect_expected": true,
+      "preset_defect_detected": true,
+      "duration_ms": 12910,
+      "model_calls": 4,
+      "input_tokens": 2583,
+      "output_tokens": 952
+    }
+  ],
+  "limitations": [
+    "Metrics describe only this execution of three fixed sample tasks; they are not general model benchmarks.",
+    "This report used real DeepSeek API calls; the sample is too small for general accuracy or productivity claims."
+  ]
+}
