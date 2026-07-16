@@ -331,6 +331,22 @@ export async function getRun(id: string): Promise<RunRecord> {
   return normalizeRun(await request(`/api/runs/${encodeURIComponent(id)}`));
 }
 
+export function openRunEventStream(id: string, after: number): EventSource {
+  const sequence = Math.max(0, Math.floor(after));
+  return new EventSource(`${API_BASE_URL}/api/runs/${encodeURIComponent(id)}/events/stream?after=${sequence}`);
+}
+
+export function getRunEventSequence(event: MessageEvent<string>): number | undefined {
+  let payload: unknown;
+  try { payload = JSON.parse(event.data); } catch { payload = undefined; }
+  const source = record(payload);
+  const nestedEvent = record(source.event);
+  const fromPayload = num(pick(source, "sequence", "seq")) ?? num(pick(nestedEvent, "sequence", "seq"));
+  if (fromPayload !== undefined) return fromPayload;
+  const fromEventId = Number(event.lastEventId);
+  return event.lastEventId && Number.isFinite(fromEventId) ? fromEventId : undefined;
+}
+
 async function runAction(id: string, action: "approve" | "reject" | "retry", payload?: JsonRecord): Promise<RunRecord> {
   const body = await request(`/api/runs/${encodeURIComponent(id)}/${action}`, {
     method: "POST",

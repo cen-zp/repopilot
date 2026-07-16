@@ -192,6 +192,31 @@ class Database:
             conn.execute("BEGIN IMMEDIATE")
             self._add_event_in_conn(conn, run_id, event_type, str(node) if node is not None else None, message, payload or {}, attempt_id)
 
+    def list_events_after(self, run_id: str, sequence: int, *, limit: int = 100) -> list[dict[str, Any]]:
+        """Read one replay page without retaining a SQLite connection between polls."""
+        with self.connect() as conn:
+            rows = conn.execute(
+                """SELECT id,sequence,event_type,node,message,payload,created_at,attempt_id
+                   FROM events WHERE run_id=? AND sequence>? ORDER BY sequence LIMIT ?""",
+                (run_id, sequence, limit),
+            ).fetchall()
+        events = [dict(row) for row in rows]
+        for event in events:
+            event["payload"] = json.loads(event["payload"])
+        return events
+
+    def has_terminal_event(self, run_id: str, through_sequence: int) -> bool:
+        """Check the persisted event log, rather than mutable run state, before closing a stream."""
+        with self.connect() as conn:
+            row = conn.execute(
+                """SELECT 1 FROM events
+                   WHERE run_id=? AND sequence<=?
+                     AND event_type IN ('run.completed','run.failed','approval.rejected')
+                   LIMIT 1""",
+                (run_id, through_sequence),
+            ).fetchone()
+        return row is not None
+
     def add_artifact(self, run_id: str, kind: str, name: str, content: Any, *, attempt_id: str | None = None, node: str | None = None) -> dict[str, Any]:
         encoded = _json(content)
         digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()

@@ -22,6 +22,8 @@ export type ApprovalCheckpoint = "plan" | "diff" | "reviewer_confirmation";
 
 export type ExecutionState = "queued" | "leased" | "running" | "backoff" | "idle" | "unknown";
 
+export type LiveUpdateMode = "connecting" | "live" | "fallback" | "closed";
+
 export interface CreateRunInput {
   requirement: string;
   repositoryId: string;

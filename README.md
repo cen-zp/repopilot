@@ -15,15 +15,16 @@ RepoPilot 是一个可本地运行的多 Agent 软件需求分析与交付工作
 - Provider 调用超时、结构化输出校验、失败节点记录、从失败节点重试、最大迭代次数和输出长度限制。
 - SQLite 保存运行、持久 job、Worker lease、独立 attempt、审批、checkpoint、Agent 投影、事件、artifacts 和模型调用统计。
 - React 工作台展示阶段、Agent 卡片、计划、时间线、Diff、测试、Reviewer 结论、统计和批准/拒绝/重试动作。
+- SSE 以 `events.sequence` 断点重放实时事件；断线立即恢复轮询并按 1/2/4/8 秒退避重连，终态主动关闭连接。
 - 固定任务评测运行器输出 JSON 与 Markdown 原始测量报告。
 
 ## 架构
 
-选择自建状态机而不是 LangGraph，是为了让人工门、失败恢复、租约、checkpoint 和持久化语义都直接出现在项目代码与测试中。API 只写入 SQLite 持久队列；同一应用进程内的单 Worker 通过租约领取任务并恢复过期 job。前端对活动任务使用 1.5 秒轮询、审批等待使用 10 秒低频轮询；当前不宣称具备独立 Worker 进程、分布式吞吐或外部模型 exactly-once。
+选择自建状态机而不是 LangGraph，是为了让人工门、失败恢复、租约、checkpoint 和持久化语义都直接出现在项目代码与测试中。API 只写入 SQLite 持久队列；同一应用进程内的单 Worker 通过租约领取任务并恢复过期 job。前端优先使用 SSE；连接正常时事件只触发防抖后的完整详情刷新，断线时恢复 1.5 秒轮询，审批等待仍保留 10 秒低频校验。当前不宣称具备独立 Worker 进程、分布式吞吐或外部模型 exactly-once。
 
 ```mermaid
 flowchart LR
-    UI["React developer console"] -->|REST + polling| API["FastAPI API"]
+    UI["React developer console"] -->|REST + SSE / polling fallback| API["FastAPI API"]
     API --> DB[("SQLite queue, attempts, approvals, artifacts")]
     DB --> WORKER["Single leased worker"]
     WORKER --> ENGINE["Explicit workflow engine"]
@@ -172,6 +173,7 @@ make eval
 - `POST /api/runs`
 - `GET /api/runs`
 - `GET /api/runs/{id}`
+- `GET /api/runs/{id}/events/stream?after=<sequence>`
 - `POST /api/runs/{id}/approve`
 - `POST /api/runs/{id}/reject`
 - `POST /api/runs/{id}/retry`

@@ -1,6 +1,6 @@
-import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
-import { API_BASE_URL, approveRun, createRun, getRun, listRuns, rejectRun, retryRun } from "./api";
-import type { AgentRun, AgentState, ApprovalCheckpoint, CreateRunInput, PlanStep, RunExecution, RunRecord, RunStatus, TestResult } from "./types";
+import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { API_BASE_URL, approveRun, createRun, getRun, getRunEventSequence, listRuns, openRunEventStream, rejectRun, retryRun } from "./api";
+import type { AgentRun, AgentState, ApprovalCheckpoint, CreateRunInput, LiveUpdateMode, PlanStep, RunExecution, RunRecord, RunStatus, TestResult } from "./types";
 
 const ACTIVE_STATUSES = new Set<RunStatus>(["created", "queued", "pending", "planning", "approved", "developing", "applying", "testing", "reviewing", "reporting"]);
 const TERMINAL_STATUSES = new Set<RunStatus>(["completed", "failed", "rejected", "cancelled"]);
@@ -110,6 +110,14 @@ function WorkerIndicator({ execution }: { execution?: RunExecution }) {
   const details = [execution.node && `节点 ${execution.node}`, execution.attemptId && `Attempt ${execution.attemptId}`, execution.leaseExpiresAt && `租约至 ${formatDate(execution.leaseExpiresAt)}`].filter(Boolean).join(" · ");
   return <span className={`worker-indicator worker-${execution.state}`} title={details || undefined}>
     <i aria-hidden="true" />{WORKER_LABEL[execution.state]}{execution.resumed && <em>已恢复</em>}
+  </span>;
+}
+
+function LiveUpdateIndicator({ mode }: { mode: LiveUpdateMode }) {
+  if (mode === "closed") return null;
+  const label = mode === "live" ? "实时事件" : mode === "fallback" ? "轮询降级" : "连接实时事件";
+  return <span className={`live-indicator live-${mode}`} title={mode === "fallback" ? "实时连接不可用，已自动恢复状态轮询" : undefined}>
+    <i aria-hidden="true" />{label}
   </span>;
 }
 
@@ -362,16 +370,48 @@ function RunDetailPage({ id, onUpdated }: { id: string; onUpdated: (run: RunReco
   const [actionError, setActionError] = useState<string>();
   const [refreshedAt, setRefreshedAt] = useState<Date>();
   const [approvalNote, setApprovalNote] = useState("");
+  const [liveUpdateMode, setLiveUpdateMode] = useState<LiveUpdateMode>("connecting");
+  const [streamAttempt, setStreamAttempt] = useState(0);
+  const latestEventSequence = useRef(0);
+  const requestSequence = useRef(0);
+  const appliedRequestSequence = useRef(0);
+  const streamRetries = useRef(0);
+  const eventSource = useRef<EventSource | null>(null);
   const checkpoint = run ? approvalCheckpointFor(run) : undefined;
   const workerActive = !!run?.execution && ACTIVE_EXECUTION_STATES.has(run.execution.state);
-  const pollInterval = run?.status === "awaiting_approval" ? 10_000 : run && (ACTIVE_STATUSES.has(run.status) || workerActive) ? 1_500 : undefined;
+  const runIsTerminal = !!run && TERMINAL_STATUSES.has(run.status);
+  const basePollInterval = run?.status === "awaiting_approval" ? 10_000 : run && (ACTIVE_STATUSES.has(run.status) || workerActive) ? 1_500 : undefined;
+  const pollInterval = liveUpdateMode === "live" && run?.status !== "awaiting_approval" ? undefined : basePollInterval;
+
+  const applyRun = useCallback((next: RunRecord) => {
+    latestEventSequence.current = Math.max(latestEventSequence.current, ...next.events.map((event) => event.sequence), 0);
+    if (TERMINAL_STATUSES.has(next.status)) {
+      eventSource.current?.close();
+      eventSource.current = null;
+      setLiveUpdateMode("closed");
+    }
+    setRun(next);
+    setError(undefined);
+    setRefreshedAt(new Date());
+    onUpdated(next);
+  }, [onUpdated]);
 
   const load = useCallback(async (silent = false) => {
+    const currentRequest = ++requestSequence.current;
     if (!silent) setLoading(true);
-    try { const next = await getRun(id); setRun(next); setError(undefined); setRefreshedAt(new Date()); onUpdated(next); }
-    catch (reason) { if (!silent) setError(reason instanceof Error ? reason.message : "获取运行详情失败。"); }
+    try {
+      const next = await getRun(id);
+      if (currentRequest < appliedRequestSequence.current) return false;
+      appliedRequestSequence.current = currentRequest;
+      applyRun(next);
+      return true;
+    }
+    catch (reason) {
+      if (!silent) setError(reason instanceof Error ? reason.message : "获取运行详情失败。");
+      return false;
+    }
     finally { if (!silent) setLoading(false); }
-  }, [id, onUpdated]);
+  }, [applyRun, id]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
@@ -379,6 +419,65 @@ function RunDetailPage({ id, onUpdated }: { id: string; onUpdated: (run: RunReco
     const timer = window.setInterval(() => void load(true), pollInterval);
     return () => window.clearInterval(timer);
   }, [load, pollInterval]);
+  useEffect(() => {
+    if (!run || runIsTerminal) {
+      setLiveUpdateMode("closed");
+      return;
+    }
+
+    const MAX_RECONNECTS = 4;
+    let disposed = false;
+    let streamFailed = false;
+    let refreshTimer: number | undefined;
+    let reconnectTimer: number | undefined;
+    setLiveUpdateMode("connecting");
+
+    const source = openRunEventStream(id, latestEventSequence.current);
+    eventSource.current = source;
+    const handleError = () => {
+      if (disposed || streamFailed) return;
+      streamFailed = true;
+      source.close();
+      setLiveUpdateMode("fallback");
+      if (streamRetries.current >= MAX_RECONNECTS) return;
+      const delay = Math.min(1_000 * 2 ** streamRetries.current, 8_000);
+      streamRetries.current += 1;
+      reconnectTimer = window.setTimeout(() => {
+        if (!disposed) setStreamAttempt((attempt) => attempt + 1);
+      }, delay);
+    };
+    const refreshFromEvent = (event: MessageEvent<string>) => {
+      // Parse the event to reject malformed frames, but only advance the durable
+      // cursor after a full RunDetail refresh succeeds. A failed refresh then
+      // reconnects from the previous sequence and replays the event.
+      if (getRunEventSequence(event) === undefined) return;
+      if (refreshTimer !== undefined) window.clearTimeout(refreshTimer);
+      refreshTimer = window.setTimeout(() => {
+        void load(true).then((succeeded) => {
+          if (!succeeded) handleError();
+        });
+      }, 180);
+    };
+    const handleOpen = () => {
+      if (!disposed) {
+        streamFailed = false;
+        streamRetries.current = 0;
+        setLiveUpdateMode("live");
+      }
+    };
+
+    source.addEventListener("open", handleOpen);
+    source.addEventListener("timeline", refreshFromEvent as EventListener);
+    source.addEventListener("message", refreshFromEvent as EventListener);
+    source.addEventListener("error", handleError);
+    return () => {
+      disposed = true;
+      source.close();
+      if (eventSource.current === source) eventSource.current = null;
+      if (refreshTimer !== undefined) window.clearTimeout(refreshTimer);
+      if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
+    };
+  }, [id, load, runIsTerminal, !!run, streamAttempt]);
   useEffect(() => { setApprovalNote(""); }, [checkpoint]);
 
   async function takeAction(kind: "approve" | "reject" | "retry") {
@@ -386,9 +485,13 @@ function RunDetailPage({ id, onUpdated }: { id: string; onUpdated: (run: RunReco
     if (kind !== "retry" && !checkpoint) { setActionError("后端未返回可验证的审批节点，请刷新后重试。"); return; }
     setAction(kind); setActionError(undefined);
     try {
+      // Invalidate any detail request that started before this mutation, so a
+      // slow polling response cannot overwrite the action response.
+      const actionBarrier = ++requestSequence.current;
+      appliedRequestSequence.current = actionBarrier;
       const note = approvalNote.trim() || undefined;
       const next = kind === "approve" ? await approveRun(run.id, checkpoint!, note) : kind === "reject" ? await rejectRun(run.id, checkpoint!, note) : await retryRun(run.id, run.retryFrom);
-      setRun(next); onUpdated(next); setRefreshedAt(new Date()); setApprovalNote("");
+      applyRun(next); setApprovalNote("");
     } catch (reason) { setActionError(reason instanceof Error ? reason.message : "操作失败。"); }
     finally { setAction(undefined); }
   }
@@ -403,6 +506,7 @@ function RunDetailPage({ id, onUpdated }: { id: string; onUpdated: (run: RunReco
     <header className="run-header">
       <div className="run-title-block"><div className="run-identity"><code>RUN {run.id}</code><StatusBadge status={run.status} />{run.demoMode && <span className="demo-badge">SIMULATED MODEL</span>}</div><h1>{titleForRun(run)}</h1><p>{run.requirement || "后端未返回需求文本"}</p><div className="run-meta"><span>仓库 <strong>{run.repositoryName || run.repositoryId || "未提供"}</strong></span><span>创建于 <strong>{formatDate(run.createdAt)}</strong></span><span>当前节点 <strong>{run.currentStage || STATUS_LABEL[run.status]}</strong></span>{run.execution?.attemptId && <span>当前 Attempt <strong>{run.execution.attemptId}</strong></span>}</div></div>
       <div className="header-actions">
+        <LiveUpdateIndicator mode={liveUpdateMode} />
         <WorkerIndicator execution={run.execution} />
         {canRetry && <button className="button secondary" disabled={!!action} onClick={() => void takeAction("retry")}>{action === "retry" ? "重试中…" : `从${run.retryFrom ? ` ${run.retryFrom} ` : "失败节点"}重试`}</button>}
         {TERMINAL_STATUSES.has(run.status) && !canRetry && <span className="terminal-label">运行已结束</span>}

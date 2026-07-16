@@ -30,7 +30,7 @@ flowchart TB
     BASE["内置 sample_repo 基线"]
     COPY["data/runs/{run_id} 隔离副本"]
 
-    UI -->|"REST + 轮询"| API
+    UI -->|"REST + SSE / 轮询降级"| API
     API -->|"enqueue / approval CAS"| STORE
     STORE -->|"claim + renewable lease"| WORKER
     WORKER --> ORCH
@@ -388,6 +388,7 @@ SQLite 启用 `foreign_keys=ON` 和 WAL，使用 `PRAGMA user_version=2` 做增�
 | `POST` | `/api/runs` | 创建 run 并入队 Planner | 201 `RunDetail` |
 | `GET` | `/api/runs` | 列出运行 | `RunSummary[]` |
 | `GET` | `/api/runs/{run_id}` | 获取状态、Agent、时间线、产物和统计 | 200/404 |
+| `GET` | `/api/runs/{run_id}/events/stream` | 按 sequence 重放并持续推送 timeline SSE | 200/404 |
 | `POST` | `/api/runs/{run_id}/approve` | 批准显式 checkpoint；Diff 门绑定 artifact/hash | 200/404/409 |
 | `POST` | `/api/runs/{run_id}/reject` | 拒绝当前人工门禁 | 200/404/409 |
 | `POST` | `/api/runs/{run_id}/retry` | 失败后定点重试 | 200/404/409 |
@@ -395,7 +396,7 @@ SQLite 启用 `foreign_keys=ON` 和 WAL，使用 `PRAGMA user_version=2` 做增�
 | `GET` | `/api/evaluations` | 列出评测报告 | `EvaluationReport[]` |
 | `GET` | `/api/evaluations/{id}` | 获取指定报告 | 200/404 |
 
-当前 API 在 `RunDetail` 中内联 events/artifacts，前端对 `GET /runs/{id}` 做轮询即可增量感知界面变化。MVP 不引入 WebSocket/SSE，也没有单独 artifact 下载接口。
+SQLite events 是 SSE 唯一事实源。`after` 与 `Last-Event-ID` 使用较大非负游标，服务端发送固定 `event: timeline`、`id: sequence` 和完整事件 JSON；15 秒注释 heartbeat 不推进游标。只有观察到持久化终态事件后才关闭，避免 run 状态与终态事件分事务提交时漏发。前端收到事件后只防抖刷新完整 `RunDetail`，不直接拼接局部状态；连接失败时恢复轮询并退避重连。当前没有 WebSocket 或独立 artifact 下载接口。
 
 ## 10. 安全威胁与缓解
 
@@ -450,7 +451,7 @@ MVP 的受控执行器不等同于容器或 OS 级 sandbox。项目只执行自�
 ### 前端与人工验收
 
 - 新建任务、计划/Diff 双审批、Worker/attempt、阶段/Agent 状态、时间线、Diff、测试、Reviewer、Reporter 和统计均可见。
-- 运行中轮询更新，终态停止轮询，刷新后持久化证据仍存在。
+- 运行中优先 SSE，断线切换轮询并恢复连接；终态关闭 EventSource 与定时器，刷新后持久化证据仍存在。
 - Demo 产物显示 `SIMULATED MODEL`，真实 pytest 证据单独标识。
 
 ## 14. 可重复 Demo

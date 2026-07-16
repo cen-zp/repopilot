@@ -24,7 +24,7 @@ RepoPilot 是一个面向本地安全示例仓库的多 Agent 软件交付工作
 5. Test Agent 的命令 argv 必须完全匹配受控执行器白名单，不能执行任意 Shell；记录真实退出码、耗时和截断后输出。
 6. Reviewer 综合原始需求、补丁和测试证据，输出 `approved` / `changes_requested` / `human_confirmation` 三种结论。
 7. Reviewer 要求修改时，最多进行有上限的 Developer → Test → Reviewer 修正循环。
-8. Reporter 生成最终交付报告；前端通过轮询显示状态卡、阶段图、时间线、补丁、测试、审查结论和用量统计。
+8. Reporter 生成最终交付报告；前端优先通过 SSE、断线时通过轮询显示状态卡、阶段图、时间线、补丁、测试、审查结论和用量统计。
 9. 可从系统建议的安全节点重试，并保留原运行历史。
 10. 无 API Key 时可用确定性 Demo Model 跑通同一编排与真实受控测试，所有模型产物显示 `SIMULATED MODEL` 标记。
 
@@ -86,7 +86,7 @@ flowchart LR
 - 顶部：运行 ID、总状态、模式标签、开始/更新时间和当前可执行操作。
 - 阶段图：Planner → Plan Gate → Developer → Diff Gate → Test → Reviewer → Reporter。
 - Agent 卡片：当前状态、尝试次数、耗时、最后一条事件。
-- 时间线：轮询运行详情并按服务器 `sequence` 排序，显示时间、阶段、类型和摘要，不显示密钥。
+- 时间线：SSE 按服务器 `sequence` 重放并触发完整详情刷新；断线自动轮询降级，显示时间、阶段、类型和摘要，不显示密钥。
 - 证据区：计划、Diff、测试、Reviewer、最终报告分页展示。
 - 统计：端到端历时、模型调用数、输入/输出 Token、模拟调用数与迭代数；Demo Provider 记录 0 Token，必须结合 `simulated_calls` 解读。
 - 操作：只在当前状态允许时显示批准、拒绝或重试；重复写请求由后端状态前置检查返回 409。
@@ -99,7 +99,7 @@ flowchart LR
 - [ ] 计划未批准时没有 patch；计划批准后有候选 Diff，但隔离副本仍与基线一致。
 - [ ] 只有批准绑定 artifact/hash 的精确 Diff 后，才顺序产生真实测试、Reviewer 结论和 Reporter 报告。
 - [ ] 原始示例仓库在运行前后保持不变，Diff 来自运行副本。
-- [ ] 详情页能通过轮询看到节点变化和时间线，刷新页面后证据仍存在。
+- [ ] 详情页能通过 SSE 看到节点变化；断线后自动轮询降级并恢复连接，刷新页面后证据仍存在。
 - [ ] 故意触发的节点失败可默认从 `failed_node` 或手动选择受支持节点重试；Agent attempt 递增，旧事件和产物不被删除。
 - [ ] 无 API Key 仍能运行固定 Demo，且所有模型生成的证据和界面均显示模拟标记。
 

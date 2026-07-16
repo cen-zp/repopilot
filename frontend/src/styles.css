@@ -124,6 +124,9 @@ textarea::placeholder { color: #5f6675; }
 .header-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; flex: 0 0 auto; }
 .live-indicator { display: inline-flex; align-items: center; gap: 8px; padding: 7px 10px; color: var(--ink-subtle); font-size: 11px; }
 .live-indicator i { animation: pulse 1.5s infinite; }
+.live-connecting i { background: var(--warning); box-shadow: 0 0 0 3px #f3b34c20; }
+.live-fallback { color: #e0bd7d; }
+.live-fallback i { background: var(--warning); box-shadow: 0 0 0 3px #f3b34c20; animation: none; }
 .worker-indicator { display: inline-flex; align-items: center; gap: 8px; padding: 6px 9px; border: 1px solid var(--hairline); border-radius: 999px; color: var(--ink-subtle); background: var(--surface-1); font-size: 10px; white-space: nowrap; }
 .worker-indicator em { padding: 1px 4px; border-radius: 4px; color: #c2c5ff; background: #292d55; font-size: 8px; font-style: normal; }
 .worker-queued i, .worker-backoff i { background: var(--warning); box-shadow: 0 0 0 3px #f3b34c20; }

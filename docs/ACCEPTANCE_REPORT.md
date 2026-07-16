@@ -12,8 +12,9 @@ DeepSeek Provider 已完成真实 API 主链路和三任务固定评测；OpenAI
 
 | 检查 | 命令或方式 | 结果 |
 | --- | --- | --- |
-| 后端测试与覆盖率 | `cd backend && UV_CACHE_DIR=/private/tmp/repopilot-uv-cache uv run pytest --cov=repopilot --cov-report=term-missing -q` | 21 passed；最近一次覆盖率测量 91%；1 条 FastAPI TestClient/httpx2 未来弃用 warning |
-| 前端生产构建 | `cd frontend && npm run build` | TypeScript 通过；Vite 7.3.6 构建通过；30 modules；JS 227.46 kB / gzip 71.86 kB |
+| 后端测试与覆盖率 | `cd backend && UV_CACHE_DIR=/private/tmp/repopilot-uv-cache uv run pytest --cov=repopilot --cov-report=term-missing -q` | 26 passed；总覆盖率 91%；1 条 FastAPI TestClient/httpx2 未来弃用 warning |
+| 前端生产构建 | `cd frontend && npm run build` | TypeScript 通过；Vite 7.3.6 构建通过；30 modules；JS 229.39 kB / gzip 72.61 kB |
+| SSE 专项 | `backend/tests/test_sse.py` + 本地 Uvicorn/浏览器 | sequence 重放、超过 100 条分页重放、Last-Event-ID、heartbeat、404、终态事务间隙均通过；浏览器约 1 秒进入 Diff 门，API 强制断线显示“轮询降级”，重启后自动恢复“实时事件”，终态主动关闭且 console 无 error |
 | API 启动 | `.venv/bin/uvicorn repopilot.main:app --host 127.0.0.1 --port 8000` | 启动成功；`GET /api/health` 返回 200 和 `demo_simulated` |
 | 浏览器端到端 | 本地 `http://127.0.0.1:5173` 实际创建并批准 run `c48bb6fa-a73e-441a-a15d-d2e12cea2d7b` | 人工门前无 patch；批准后 completed；5/5 Agent 完成；`pytest -q` exit 0；Reviewer approved |
 | P1 浏览器验收 | Demo run `90fe9028-7aab-4054-999f-1bbdedf1561e` 与 Diff 门 run `9acdc047-0eee-4105-a5ea-9a139998758c` | 计划门、Diff artifact/hash、Worker/attempt 可见；第二门批准后 completed、测试通过、Reviewer approved；浏览器 console 无 error；另一个 Diff 门拒绝后为 rejected |

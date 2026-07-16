@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import asyncio
 import json
+import time
 import uuid
+from collections.abc import AsyncIterator
 from datetime import datetime
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi.responses import StreamingResponse
 
 from .db import Database
 from .evaluation import EvaluationRunner
@@ -12,6 +16,7 @@ from .schemas import ApprovalRequest, CreateRunRequest, EvaluationReport, Execut
 from .workflow import WorkflowEngine, WorkflowError
 
 router = APIRouter(prefix="/api")
+TERMINAL_EVENT_TYPES = {"run.completed", "run.failed", "approval.rejected"}
 
 
 def services(request: Request) -> tuple[Database, WorkflowEngine]:
@@ -51,6 +56,56 @@ def run_detail(db: Database, run_id: str) -> RunDetail:
     )
 
 
+def _resume_sequence(after: int, last_event_id: str | None) -> int:
+    """Resume after the furthest valid cursor supplied by query or SSE header."""
+    if last_event_id is None:
+        return after
+    try:
+        header_sequence = int(last_event_id)
+    except ValueError:
+        return after
+    return max(after, header_sequence) if header_sequence >= 0 else after
+
+
+def _format_sse(event: dict) -> str:
+    data = json.dumps(event, ensure_ascii=False, separators=(",", ":"))
+    return f"id: {event['sequence']}\nevent: timeline\ndata: {data}\n\n"
+
+
+async def _event_stream(
+    request: Request,
+    db: Database,
+    run_id: str,
+    after: int,
+    *,
+    once: bool = False,
+    poll_seconds: float = 0.25,
+    heartbeat_seconds: float = 15.0,
+) -> AsyncIterator[str]:
+    cursor = after
+    terminal_event_seen = db.has_terminal_event(run_id, cursor)
+    next_heartbeat = time.monotonic() + heartbeat_seconds
+    while True:
+        events = db.list_events_after(run_id, cursor)
+        for event in events:
+            cursor = event["sequence"]
+            terminal_event_seen = terminal_event_seen or event["event_type"] in TERMINAL_EVENT_TYPES
+            yield _format_sse(event)
+
+        if once:
+            return
+        if await request.is_disconnected():
+            return
+        if terminal_event_seen:
+            return
+
+        now = time.monotonic()
+        if now >= next_heartbeat:
+            yield ": heartbeat\n\n"
+            next_heartbeat = now + heartbeat_seconds
+        await asyncio.sleep(poll_seconds)
+
+
 @router.get("/health", response_model=HealthResponse)
 def health(request: Request) -> HealthResponse:
     return HealthResponse(provider_mode=request.app.state.provider.mode)
@@ -76,6 +131,28 @@ def list_runs(request: Request) -> list[RunSummary]:
 def get_run(run_id: str, request: Request) -> RunDetail:
     db, _ = services(request)
     return run_detail(db, run_id)
+
+
+@router.get("/runs/{run_id}/events/stream")
+def stream_run_events(
+    run_id: str,
+    request: Request,
+    after: int = Query(default=0, ge=0),
+    once: bool = Query(default=False),
+) -> StreamingResponse:
+    db, _ = services(request)
+    if not db.get_run(run_id):
+        raise HTTPException(status_code=404, detail="run not found")
+    cursor = _resume_sequence(after, request.headers.get("last-event-id"))
+    return StreamingResponse(
+        _event_stream(request, db, run_id, cursor, once=once),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.post("/runs/{run_id}/approve", response_model=RunDetail)
