@@ -52,7 +52,7 @@ def poll(base_url: str, run_id: str, wanted: set[str], deadline: float) -> dict[
     raise TimeoutError(f"run {run_id} did not reach {sorted(wanted)} before timeout")
 
 
-def evaluate_case(base_url: str, case: dict[str, Any], timeout: float) -> dict[str, Any]:
+def evaluate_case(base_url: str, case: dict[str, Any], timeout: float, repetition: int) -> dict[str, Any]:
     started = time.monotonic()
     created = request(
         base_url,
@@ -66,13 +66,24 @@ def evaluate_case(base_url: str, case: dict[str, Any], timeout: float) -> dict[s
     )
     run_id = created["id"]
     deadline = time.monotonic() + timeout
-    run = poll(base_url, run_id, {"awaiting_approval", "failed"}, deadline)
-    if run.get("approval_checkpoint") == "plan":
-        request(base_url, "POST", f"/api/runs/{run_id}/approve", {"checkpoint": "plan", "note": "Plan approved by fixed local evaluation"})
-        run = poll(base_url, run_id, {"awaiting_approval", "failed"}, deadline)
-    if run.get("approval_checkpoint") == "diff":
-        request(base_url, "POST", f"/api/runs/{run_id}/approve", {"checkpoint": "diff", "note": "Exact Diff approved by fixed local evaluation"})
-        run = poll(base_url, run_id, TERMINAL, deadline)
+    while True:
+        run = poll(base_url, run_id, TERMINAL | {"awaiting_approval"}, deadline)
+        if run.get("status") in TERMINAL:
+            break
+        checkpoint = run.get("approval_checkpoint")
+        if checkpoint not in {"plan", "diff", "reviewer_confirmation"}:
+            raise RuntimeError(f"run {run_id} is awaiting an unknown approval checkpoint: {checkpoint}")
+        notes = {
+            "plan": "Plan approved by fixed local evaluation",
+            "diff": "Exact Diff approved by fixed local evaluation",
+            "reviewer_confirmation": "Reviewer confirmation approved by fixed local evaluation",
+        }
+        request(
+            base_url,
+            "POST",
+            f"/api/runs/{run_id}/approve",
+            {"checkpoint": checkpoint, "note": notes[checkpoint]},
+        )
 
     test_result = artifact(run, "test_result") or artifact(run, "tests") or {}
     review = artifact(run, "review") or {}
@@ -87,8 +98,11 @@ def evaluate_case(base_url: str, case: dict[str, Any], timeout: float) -> dict[s
     discovered = all(term.lower() in findings for term in expected) if expected else None
     test_passed = test_result.get("status") == "passed" or test_result.get("exit_code") == 0
     stats = run.get("stats", {})
+    attempts = run.get("attempts", [])
     return {
         "case_id": case["id"],
+        "case_title": case.get("title", case["id"]),
+        "repetition": repetition,
         "run_id": run_id,
         "status": run.get("status"),
         "provider_mode": run.get("provider_mode"),
@@ -97,6 +111,8 @@ def evaluate_case(base_url: str, case: dict[str, Any], timeout: float) -> dict[s
         "model_calls": stats.get("model_calls", 0),
         "input_tokens": stats.get("input_tokens", 0),
         "output_tokens": stats.get("output_tokens", 0),
+        "prompt_versions": sorted({item["prompt_version"] for item in attempts if item.get("prompt_version")}),
+        "schema_versions": sorted({item["schema_version"] for item in attempts if item.get("schema_version")}),
         "requirement_coverage": review.get("requirement_coverage"),
         "test_passed": test_passed,
         "reviewer_expected_findings": expected,
@@ -133,8 +149,11 @@ def render_markdown(report: dict[str, Any]) -> str:
         "# RepoPilot Evaluation Report",
         "",
         f"Generated: {report['generated_at']}",
+        f"Suite: {report['suite_version']} ({report['repetitions']} repetition(s) per task)",
+        f"Provider: {report['provider']['mode']} / {report['provider'].get('model') or 'unknown model'}",
+        f"Prompt/schema: {report['provider'].get('prompt_version') or 'unknown'} / {report['provider'].get('schema_version') or 'unknown'}",
         "",
-        "> Metrics below are observed from this run. Model calls marked simulated came from the deterministic demo provider, not the OpenAI API.",
+        "> Metrics below are observed from this run only. Calls marked simulated came from the deterministic Demo provider and are not evidence of real-model quality.",
         "",
         "| Metric | Observed value |",
         "| --- | ---: |",
@@ -149,12 +168,12 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
         "## Cases",
         "",
-        "| Case | Status | Tests | Review | Duration | Mode |",
-        "| --- | --- | --- | --- | ---: | --- |",
+        "| Case | Repeat | Status | Tests | Review | Duration | Mode |",
+        "| --- | ---: | --- | --- | --- | ---: | --- |",
     ]
     for item in report["cases"]:
         rows.append(
-            f"| {item['case_id']} | {item['status']} | {'pass' if item['test_passed'] else 'fail'} "
+            f"| {item['case_id']} | {item['repetition']} | {item['status']} | {'pass' if item['test_passed'] else 'fail'} "
             f"| {item['review_verdict'] or 'N/A'} | {item['duration_ms']} ms | {item['provider_mode']} |"
         )
     return "\n".join(rows) + "\n"
@@ -164,15 +183,32 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url", default="http://localhost:8000")
     parser.add_argument("--timeout", type=float, default=60)
+    parser.add_argument("--repetitions", type=int, default=1)
+    parser.add_argument("--cases", type=Path, default=ROOT / "cases.json")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "results")
     args = parser.parse_args()
 
-    cases = json.loads((ROOT / "cases.json").read_text())
-    results = [evaluate_case(args.base_url, case, args.timeout) for case in cases]
+    if args.repetitions < 1:
+        parser.error("--repetitions must be at least 1")
+    cases = json.loads(args.cases.read_text())
+    health = request(args.base_url, "GET", "/api/health")
+    results = [
+        evaluate_case(args.base_url, case, args.timeout, repetition)
+        for repetition in range(1, args.repetitions + 1)
+        for case in cases
+    ]
     report = {
         "generated_at": datetime.now(UTC).isoformat(),
-        "suite_version": "p1-double-approval-v1",
+        "suite_version": "p1-double-approval-10case-v2",
+        "repetitions": args.repetitions,
+        "task_count": len(cases),
         "base_url": args.base_url,
+        "provider": {
+            "mode": health.get("provider_mode", "unknown"),
+            "model": health.get("model"),
+            "prompt_version": health.get("prompt_version"),
+            "schema_version": health.get("schema_version"),
+        },
         "summary": aggregate(results),
         "cases": results,
     }

@@ -60,20 +60,27 @@ class BackgroundWorker:
         if not job:
             return False
         heartbeat_stop = threading.Event()
+        lease_lost = threading.Event()
+        lease_token = str(job["lease_token"])
 
         def heartbeat() -> None:
             interval = max(0.05, self.lease_seconds / 3)
             while not heartbeat_stop.wait(interval):
-                if not self.db.heartbeat_job(int(job["id"]), self.worker_id, self.lease_seconds):
+                if not self.db.heartbeat_job(int(job["id"]), self.worker_id, lease_token, self.lease_seconds):
+                    lease_lost.set()
                     return
 
         heartbeat_thread = threading.Thread(target=heartbeat, name=f"{self.worker_id}-heartbeat", daemon=True)
         heartbeat_thread.start()
         try:
             self._process(job)
-            self.db.complete_job(int(job["id"]), self.worker_id)
+            heartbeat_stop.set()
+            heartbeat_thread.join(timeout=1)
+            if lease_lost.is_set():
+                return True
+            self.db.complete_job(int(job["id"]), self.worker_id, lease_token)
         except Exception as exc:
-            self.db.fail_job(int(job["id"]), self.worker_id, str(exc))
+            self.db.fail_job(int(job["id"]), self.worker_id, lease_token, str(exc))
         finally:
             heartbeat_stop.set()
             heartbeat_thread.join(timeout=1)

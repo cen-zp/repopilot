@@ -243,6 +243,9 @@ class RunDetail(RunSummary):
 class HealthResponse(BaseModel):
     status: Literal["ok"] = "ok"
     provider_mode: str
+    model: str
+    prompt_version: str
+    schema_version: str
 
 
 class EvaluationTaskResult(BaseModel):

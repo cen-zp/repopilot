@@ -96,7 +96,8 @@ class Database:
                     id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL,
                     action TEXT NOT NULL, status TEXT NOT NULL, attempt_id TEXT NOT NULL,
                     idempotency_key TEXT NOT NULL UNIQUE, lease_owner TEXT,
-                    lease_expires_at TEXT, heartbeat_at TEXT, recovered INTEGER NOT NULL DEFAULT 0,
+                    lease_token TEXT, lease_expires_at TEXT, heartbeat_at TEXT,
+                    recovered INTEGER NOT NULL DEFAULT 0,
                     started_at TEXT, finished_at TEXT, error TEXT,
                     created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
                     FOREIGN KEY(run_id) REFERENCES runs(id),
@@ -132,9 +133,10 @@ class Database:
                 "attempt_id TEXT", "provider TEXT", "prompt_version TEXT", "schema_version TEXT"
             ):
                 self._ensure_column(conn, "model_calls", definition)
+            self._ensure_column(conn, "workflow_jobs", "lease_token TEXT")
             conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_events_run_sequence ON events(run_id,sequence)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_claim ON workflow_jobs(status,created_at)")
-            conn.execute("PRAGMA user_version = 2")
+            conn.execute("PRAGMA user_version = 3")
 
     def create_run(self, run_id: str, requirement: str, criteria: list[str], repository: str, provider_mode: str) -> None:
         now = now_iso()
@@ -303,7 +305,7 @@ class Database:
             conn.execute("BEGIN IMMEDIATE")
             rows = conn.execute("SELECT id,attempt_id FROM workflow_jobs WHERE status='running' AND lease_expires_at < ?", (now,)).fetchall()
             for row in rows:
-                conn.execute("UPDATE workflow_jobs SET status='queued',lease_owner=NULL,lease_expires_at=NULL,recovered=1,updated_at=? WHERE id=?", (now, row["id"]))
+                conn.execute("UPDATE workflow_jobs SET status='queued',lease_owner=NULL,lease_token=NULL,lease_expires_at=NULL,recovered=1,updated_at=? WHERE id=?", (now, row["id"]))
                 conn.execute("UPDATE workflow_attempts SET status='queued',trigger='recovery',started_at=NULL WHERE id=?", (row["attempt_id"],))
             return len(rows)
 
@@ -312,14 +314,15 @@ class Database:
         now = datetime.now(UTC)
         now_value = now.isoformat()
         expires = (now + timedelta(seconds=lease_seconds)).isoformat()
+        lease_token = str(uuid.uuid4())
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute("SELECT * FROM workflow_jobs WHERE status='queued' ORDER BY id LIMIT 1").fetchone()
             if not row:
                 return None
             changed = conn.execute(
-                "UPDATE workflow_jobs SET status='running',lease_owner=?,lease_expires_at=?,heartbeat_at=?,started_at=COALESCE(started_at,?),updated_at=? WHERE id=? AND status='queued'",
-                (worker_id, expires, now_value, now_value, now_value, row["id"]),
+                "UPDATE workflow_jobs SET status='running',lease_owner=?,lease_token=?,lease_expires_at=?,heartbeat_at=?,started_at=COALESCE(started_at,?),updated_at=? WHERE id=? AND status='queued'",
+                (worker_id, lease_token, expires, now_value, now_value, now_value, row["id"]),
             ).rowcount
             if changed != 1:
                 return None
@@ -327,34 +330,47 @@ class Database:
             claimed = conn.execute("SELECT * FROM workflow_jobs WHERE id=?", (row["id"],)).fetchone()
             return dict(claimed)
 
-    def heartbeat_job(self, job_id: int, worker_id: str, lease_seconds: float) -> bool:
+    def heartbeat_job(self, job_id: int, worker_id: str, lease_token: str, lease_seconds: float) -> bool:
         now = datetime.now(UTC)
+        now_value = now.isoformat()
         with self.connect() as conn:
             return conn.execute(
-                "UPDATE workflow_jobs SET heartbeat_at=?,lease_expires_at=?,updated_at=? WHERE id=? AND status='running' AND lease_owner=?",
-                (now.isoformat(), (now + timedelta(seconds=lease_seconds)).isoformat(), now.isoformat(), job_id, worker_id),
+                """UPDATE workflow_jobs SET heartbeat_at=?,lease_expires_at=?,updated_at=?
+                   WHERE id=? AND status='running' AND lease_owner=? AND lease_token=?
+                     AND lease_expires_at>=?""",
+                (now_value, (now + timedelta(seconds=lease_seconds)).isoformat(), now_value, job_id, worker_id, lease_token, now_value),
             ).rowcount == 1
 
-    def complete_job(self, job_id: int, worker_id: str) -> None:
+    def complete_job(self, job_id: int, worker_id: str, lease_token: str) -> None:
         now = now_iso()
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            job = conn.execute("SELECT * FROM workflow_jobs WHERE id=? AND status='running' AND lease_owner=?", (job_id, worker_id)).fetchone()
+            job = conn.execute(
+                """SELECT * FROM workflow_jobs
+                   WHERE id=? AND status='running' AND lease_owner=? AND lease_token=?
+                     AND lease_expires_at>=?""",
+                (job_id, worker_id, lease_token, now),
+            ).fetchone()
             if not job:
                 raise ValueError("worker no longer owns this job")
             run = conn.execute("SELECT checkpoint FROM runs WHERE id=?", (job["run_id"],)).fetchone()
-            conn.execute("UPDATE workflow_jobs SET status='succeeded',finished_at=?,lease_owner=NULL,lease_expires_at=NULL,updated_at=? WHERE id=?", (now, now, job_id))
+            conn.execute("UPDATE workflow_jobs SET status='succeeded',finished_at=?,lease_owner=NULL,lease_token=NULL,lease_expires_at=NULL,updated_at=? WHERE id=?", (now, now, job_id))
             conn.execute("UPDATE workflow_attempts SET status='succeeded',checkpoint_after=?,finished_at=? WHERE id=?", (run["checkpoint"] if run else None, now, job["attempt_id"]))
             conn.execute("UPDATE runs SET active_attempt_id=NULL,updated_at=? WHERE id=? AND active_attempt_id=?", (now, job["run_id"], job["attempt_id"]))
 
-    def fail_job(self, job_id: int, worker_id: str, error: str) -> None:
+    def fail_job(self, job_id: int, worker_id: str, lease_token: str, error: str) -> None:
         now = now_iso()
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            job = conn.execute("SELECT * FROM workflow_jobs WHERE id=? AND lease_owner=?", (job_id, worker_id)).fetchone()
+            job = conn.execute(
+                """SELECT * FROM workflow_jobs
+                   WHERE id=? AND status='running' AND lease_owner=? AND lease_token=?
+                     AND lease_expires_at>=?""",
+                (job_id, worker_id, lease_token, now),
+            ).fetchone()
             if not job:
                 return
-            conn.execute("UPDATE workflow_jobs SET status='failed',error=?,finished_at=?,lease_owner=NULL,lease_expires_at=NULL,updated_at=? WHERE id=?", (error[:2000], now, now, job_id))
+            conn.execute("UPDATE workflow_jobs SET status='failed',error=?,finished_at=?,lease_owner=NULL,lease_token=NULL,lease_expires_at=NULL,updated_at=? WHERE id=?", (error[:2000], now, now, job_id))
             conn.execute("UPDATE workflow_attempts SET status='failed',error=?,finished_at=? WHERE id=?", (error[:2000], now, job["attempt_id"]))
 
     def list_jobs(self, run_id: str) -> list[dict[str, Any]]:

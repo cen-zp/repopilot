@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -182,6 +183,120 @@ def test_unexpired_worker_lease_cannot_be_stolen_but_expired_lease_is_reclaimed(
     assert reclaimed is not None
     assert reclaimed["id"] == claimed["id"]
     assert reclaimed["lease_owner"] == worker_b.worker_id
+
+
+def test_worker_heartbeat_renews_lease_during_slow_callback(settings) -> None:
+    db = Database(settings.database_path)
+    db.init()
+    run_id = str(uuid.uuid4())
+    db.create_run(run_id, "Add multiply and tests", [], "sample_repo", "demo_simulated")
+    db.enqueue_job(run_id, "plan")
+    started = threading.Event()
+    release = threading.Event()
+    claimed: dict = {}
+
+    def slow_callback(job: dict) -> None:
+        claimed.update(job)
+        started.set()
+        assert release.wait(2)
+
+    worker = BackgroundWorker(
+        db,
+        slow_callback,
+        lease_seconds=0.15,
+        poll_interval=0.01,
+        worker_id="heartbeat-worker",
+    )
+    result: list[bool] = []
+    thread = threading.Thread(target=lambda: result.append(worker.run_once()))
+    thread.start()
+    assert started.wait(1)
+
+    # Wait beyond the original lease. A healthy heartbeat must keep the job
+    # unavailable to another worker and move heartbeat_at forward.
+    time.sleep(0.25)
+    assert db.claim_job("competing-worker", 1) is None
+    running = db.list_jobs(run_id)[0]
+    assert running["status"] == "running"
+    assert running["heartbeat_at"] > claimed["heartbeat_at"]
+
+    release.set()
+    thread.join(timeout=2)
+    assert not thread.is_alive()
+    assert result == [True]
+    assert db.list_jobs(run_id)[0]["status"] == "succeeded"
+
+
+def test_worker_that_loses_lease_cannot_complete_new_owners_job(settings) -> None:
+    db = Database(settings.database_path)
+    db.init()
+    run_id = str(uuid.uuid4())
+    db.create_run(run_id, "Add multiply and tests", [], "sample_repo", "demo_simulated")
+    db.enqueue_job(run_id, "plan")
+    started = threading.Event()
+    release = threading.Event()
+
+    def blocked_callback(_job: dict) -> None:
+        started.set()
+        assert release.wait(2)
+
+    stale_worker = BackgroundWorker(
+        db,
+        blocked_callback,
+        lease_seconds=0.15,
+        poll_interval=0.01,
+        worker_id="stale-worker",
+    )
+    thread = threading.Thread(target=stale_worker.run_once)
+    thread.start()
+    assert started.wait(1)
+    job_id = db.list_jobs(run_id)[0]["id"]
+
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE workflow_jobs SET lease_expires_at=? WHERE id=?",
+            ("2000-01-01T00:00:00+00:00", job_id),
+        )
+    replacement = db.claim_job("replacement-worker", 1)
+    assert replacement is not None
+
+    # Give the stale worker's heartbeat time to observe that its token is no
+    # longer current, then let its callback return.
+    time.sleep(0.12)
+    release.set()
+    thread.join(timeout=2)
+    assert not thread.is_alive()
+
+    running = db.list_jobs(run_id)[0]
+    assert running["status"] == "running"
+    assert running["lease_owner"] == "replacement-worker"
+    assert running["lease_token"] == replacement["lease_token"]
+
+
+def test_lease_token_fences_stale_claim_even_when_worker_id_is_reused(settings) -> None:
+    db = Database(settings.database_path)
+    db.init()
+    run_id = str(uuid.uuid4())
+    db.create_run(run_id, "Add multiply and tests", [], "sample_repo", "demo_simulated")
+    db.enqueue_job(run_id, "plan")
+
+    original = db.claim_job("stable-worker-name", 30)
+    assert original is not None
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE workflow_jobs SET lease_expires_at=? WHERE id=?",
+            ("2000-01-01T00:00:00+00:00", original["id"]),
+        )
+    replacement = db.claim_job("stable-worker-name", 30)
+    assert replacement is not None
+    assert replacement["lease_token"] != original["lease_token"]
+
+    with pytest.raises(ValueError, match="no longer owns"):
+        db.complete_job(original["id"], "stable-worker-name", original["lease_token"])
+    assert db.list_jobs(run_id)[0]["status"] == "running"
+
+    db.complete_job(replacement["id"], "stable-worker-name", replacement["lease_token"])
+    assert db.list_jobs(run_id)[0]["status"] == "succeeded"
 
 
 def test_expired_apply_job_resumes_from_durable_diff_checkpoint(settings) -> None:

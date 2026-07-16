@@ -6,7 +6,7 @@ def test_fixed_evaluation_records_measured_report(client: TestClient) -> None:
     assert response.status_code == 201
     report = response.json()
     assert report["simulated"] is True
-    assert report["task_count"] == 3
+    assert report["task_count"] == 10
     assert report["workflow_success_rate"] == 1.0
     assert report["reviewer_defect_detection_rate"] == 1.0
     assert report["total_model_calls"] > 0

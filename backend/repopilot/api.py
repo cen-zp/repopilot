@@ -108,7 +108,13 @@ async def _event_stream(
 
 @router.get("/health", response_model=HealthResponse)
 def health(request: Request) -> HealthResponse:
-    return HealthResponse(provider_mode=request.app.state.provider.mode)
+    provider = request.app.state.provider
+    return HealthResponse(
+        provider_mode=provider.mode,
+        model=provider.model,
+        prompt_version=provider.prompt_version,
+        schema_version=provider.schema_version,
+    )
 
 
 @router.post("/runs", response_model=RunDetail, status_code=status.HTTP_201_CREATED)
