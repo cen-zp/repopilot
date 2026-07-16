@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import statistics
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -20,6 +21,27 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent
 TERMINAL = {"completed", "failed", "rejected"}
+
+
+def source_metadata() -> dict[str, Any]:
+    try:
+        commit = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=ROOT.parent,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        dirty = bool(subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=ROOT.parent,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip())
+        return {"git_commit": commit, "working_tree_dirty": dirty}
+    except (OSError, subprocess.CalledProcessError):
+        return {"git_commit": None, "working_tree_dirty": None}
 
 
 def request(base_url: str, method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
@@ -125,10 +147,16 @@ def evaluate_case(base_url: str, case: dict[str, Any], timeout: float, repetitio
 def aggregate(results: list[dict[str, Any]]) -> dict[str, Any]:
     coverages = [item["requirement_coverage"] for item in results if item["requirement_coverage"] is not None]
     defect_cases = [item for item in results if item["reviewer_found_expected_defects"] is not None]
+    functional_cases = [item for item in results if not item["reviewer_expected_findings"]]
     return {
         "case_count": len(results),
         "workflow_success_rate": sum(item["status"] == "completed" for item in results) / len(results),
         "test_pass_rate": sum(item["test_passed"] for item in results) / len(results),
+        "functional_test_pass_rate": (
+            sum(item["test_passed"] for item in functional_cases) / len(functional_cases)
+            if functional_cases
+            else None
+        ),
         "average_requirement_coverage": statistics.mean(coverages) if coverages else None,
         "reviewer_defect_detection_rate": (
             sum(item["reviewer_found_expected_defects"] for item in defect_cases) / len(defect_cases)
@@ -152,6 +180,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"Suite: {report['suite_version']} ({report['repetitions']} repetition(s) per task)",
         f"Provider: {report['provider']['mode']} / {report['provider'].get('model') or 'unknown model'}",
         f"Prompt/schema: {report['provider'].get('prompt_version') or 'unknown'} / {report['provider'].get('schema_version') or 'unknown'}",
+        f"Source: {report['source'].get('git_commit') or 'unknown'} (dirty={report['source'].get('working_tree_dirty')})",
         "",
         "> Metrics below are observed from this run only. Calls marked simulated came from the deterministic Demo provider and are not evidence of real-model quality.",
         "",
@@ -160,6 +189,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"| Cases | {summary['case_count']} |",
         f"| Workflow success rate | {summary['workflow_success_rate']:.1%} |",
         f"| Test pass rate | {summary['test_pass_rate']:.1%} |",
+        f"| Functional-case test pass rate | {summary['functional_test_pass_rate']:.1%} |" if summary["functional_test_pass_rate"] is not None else "| Functional-case test pass rate | N/A |",
         f"| Average requirement coverage | {summary['average_requirement_coverage'] if summary['average_requirement_coverage'] is not None else 'N/A'} |",
         f"| Reviewer defect detection rate | {summary['reviewer_defect_detection_rate'] if summary['reviewer_defect_detection_rate'] is not None else 'N/A'} |",
         f"| Average duration | {summary['average_duration_ms']} ms |",
@@ -209,6 +239,7 @@ def main() -> int:
             "prompt_version": health.get("prompt_version"),
             "schema_version": health.get("schema_version"),
         },
+        "source": source_metadata(),
         "summary": aggregate(results),
         "cases": results,
     }

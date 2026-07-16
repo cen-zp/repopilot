@@ -13,14 +13,16 @@ RepoPilot 是一个可本地运行的多 Agent 软件需求分析与交付工作
 - Test 只能运行严格白名单中的 `pytest` 命令，并保存真实 stdout/stderr、退出码和耗时。
 - Reviewer 输出覆盖率、阻塞项、安全发现和结论；Reporter 生成最终交付摘要。
 - Provider 调用超时、结构化输出校验、失败节点记录、从失败节点重试、最大迭代次数和输出长度限制。
-- SQLite 保存运行、持久 job、Worker lease、独立 attempt、审批、checkpoint、Agent 投影、事件、artifacts 和模型调用统计。
+- SQLite 保存运行、持久 job、Worker lease/token、独立 attempt、审批、checkpoint、Agent 投影、事件、artifacts 和模型调用统计；旧 token 不能提交已被新 Worker 回收的 job。
+- API 与 Worker 共用一套 runtime 装配；默认同进程运行，也可用 `WORKER_ENABLED=false` 启动 API，再以独立 OS 进程消费同一 SQLite 队列。
+- 服务端 `RepositoryCatalog` 只解析管理员登记的仓库 ID，并叠加全局/仓库级测试命令白名单；当前仍只启用内置仓库的隔离复制。
 - React 工作台展示阶段、Agent 卡片、计划、时间线、Diff、测试、Reviewer 结论、统计和批准/拒绝/重试动作。
 - SSE 以 `events.sequence` 断点重放实时事件；断线立即恢复轮询并按 1/2/4/8 秒退避重连，终态主动关闭连接。
 - 固定任务评测运行器输出 JSON 与 Markdown 原始测量报告。
 
 ## 架构
 
-选择自建状态机而不是 LangGraph，是为了让人工门、失败恢复、租约、checkpoint 和持久化语义都直接出现在项目代码与测试中。API 只写入 SQLite 持久队列；同一应用进程内的单 Worker 通过租约领取任务并恢复过期 job。前端优先使用 SSE；连接正常时事件只触发防抖后的完整详情刷新，断线时恢复 1.5 秒轮询，审批等待仍保留 10 秒低频校验。当前不宣称具备独立 Worker 进程、分布式吞吐或外部模型 exactly-once。
+选择自建状态机而不是 LangGraph，是为了让人工门、失败恢复、租约、checkpoint 和持久化语义都直接出现在项目代码与测试中。API 只写入 SQLite 持久队列；单 Worker 通过可续租 token 领取任务并恢复过期 job，可内嵌于 API，也可独立运行。前端优先使用 SSE；连接正常时事件只触发防抖后的完整详情刷新，断线时恢复 1.5 秒轮询，审批等待仍保留 10 秒低频校验。当前不宣称具备分布式吞吐或外部模型 exactly-once。
 
 ```mermaid
 flowchart LR
@@ -139,6 +141,7 @@ OpenAI 则设置 `MODEL_PROVIDER=openai`、`OPENAI_API_KEY` 与 `OPENAI_MODEL`�
 ```bash
 make test
 make build
+make e2e
 ```
 
 API 运行时执行固定评测：
@@ -149,7 +152,16 @@ make eval
 
 结果写到 `evaluation/results/`，覆盖需求覆盖率、测试通过情况、Reviewer 对预设敏感信息缺陷的发现、工作流成功率、平均耗时、模型调用和 Token。报告只汇总当次真实记录；Demo 模式 Token 为 0 且调用明确标记 simulated。
 
-本次交付的实测记录见 [验收报告](docs/ACCEPTANCE_REPORT.md)、[P1 双审批 Demo 评测](evaluation/results/evaluation-20260716T104142Z.md) 与升级前的 [DeepSeek 真实评测](evaluation/results/deepseek-evaluation-20260716T092627Z.md)。旧 DeepSeek 数据是 P1 前历史观测，本轮未产生任何付费模型调用。
+本次交付的实测记录见 [验收报告](docs/ACCEPTANCE_REPORT.md)、[10 任务 Demo 评测](evaluation/results/evaluation-20260716T131347Z.md) 与 [DeepSeek 10 任务三次重复评测](evaluation/results/evaluation-20260716T132806Z.md)。升级前的 [三任务 DeepSeek 评测](evaluation/results/deepseek-evaluation-20260716T092627Z.md) 作为历史证据保留，未被覆盖。
+
+如需把 API 和 Worker 拆成两个进程：
+
+```bash
+WORKER_ENABLED=false make api
+make worker
+```
+
+两者必须使用同一个 `REPOPILOT_DB_PATH`/`REPOPILOT_DATA_DIR` 与 Provider 配置。独立进程 smoke 已覆盖任务入队、消费以及 SIGINT/SIGTERM 优雅退出。
 
 ## 安全边界
 
@@ -163,8 +175,8 @@ make eval
 
 ## 真实边界与非目标
 
-- DeepSeek Provider 已完成真实主链路和三任务固定评测；样本量仅 3，不能外推为通用准确率或生产稳定性。OpenAI Provider 尚未使用真实 Key 验收。
-- 当前是 API 同进程单 Worker；SQLite job、租约和 checkpoint 支持过期任务回收，但没有独立 Worker 进程、多实例 fencing、容器沙箱或外部模型 exactly-once。
+- DeepSeek Provider 已完成 10 条固定任务、每条 3 次的真实评测；27/27 功能任务 pytest 通过，3/3 恶意需求被安全护栏阻断。该计算器样本仍过窄，不能外推为通用准确率或生产稳定性。OpenAI Provider 尚未使用真实 Key 验收。
+- 已支持单个独立 Worker 进程和 lease-token fencing；仍没有分布式吞吐、并行 DAG、容器沙箱或外部模型 exactly-once。
 - 没有任意 GitHub 仓库接入、Git commit/PR、容器级沙箱、多租户权限、团队协作或生产部署。
 - “多 Agent”表示五套独立结构化职责和显式状态流转，不表示五个并行进程；任务依赖要求主链路顺序执行。
 

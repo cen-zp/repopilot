@@ -37,11 +37,13 @@ class BackgroundWorker:
         self._thread = threading.Thread(target=self._loop, name=self.worker_id, daemon=True)
         self._thread.start()
 
-    def stop(self) -> None:
+    def stop(self, *, drain: bool = False) -> None:
+        """Stop polling; optionally wait for the currently claimed job to finish."""
         self._stop.set()
         self._wake.set()
         if self._thread:
-            self._thread.join(timeout=max(2.0, self.poll_interval * 4))
+            timeout = None if drain else max(2.0, self.poll_interval * 4)
+            self._thread.join(timeout=timeout)
 
     def wake(self) -> None:
         self._wake.set()

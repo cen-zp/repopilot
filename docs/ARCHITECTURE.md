@@ -67,7 +67,10 @@ RepoPilot/
 │  │  ├─ providers.py       # Demo/DeepSeek/OpenAI Provider
 │  │  ├─ schemas.py         # 唯一协议真源
 │  │  ├─ security.py        # 路径校验与受控执行
-│  │  ├─ worker.py          # 单 Worker、租约与过期回收
+│  │  ├─ worker.py          # 单 Worker、租约 token 与过期回收
+│  │  ├─ worker_process.py  # 独立 Worker 进程入口
+│  │  ├─ runtime.py         # API/Worker 共享依赖装配
+│  │  ├─ repositories.py    # 服务端仓库登记与策略目录
 │  │  └─ workflow.py        # 状态机
 │  └─ tests/
 ├─ frontend/
@@ -370,7 +373,7 @@ SQLite 启用 `foreign_keys=ON` 和 WAL，使用 `PRAGMA user_version=2` 做增�
 
 ### 一致性边界
 
-审批、version CAS、approval event 与后续 job 入队在同一事务中完成；job claim 使用租约和续租。它仍是同进程单 Worker，不应宣称分布式 exactly-once。外部 Provider 已完成但结果落库前崩溃时，仍可能产生重复请求或费用。
+审批、version CAS、approval event 与后续 job 入队在同一事务中完成；job claim 使用租约、唯一 lease token 和续租。单 Worker 可内嵌或独立运行；旧 token 不能提交已被回收的 job，但这仍不是分布式 exactly-once。外部 Provider 已完成但结果落库前崩溃时，仍可能产生重复请求或费用。
 
 ## 9. REST API 契约
 
@@ -413,7 +416,7 @@ SQLite events 是 SSE 唯一事实源。`after` 与 `Last-Event-ID` 使用较大
 | 模型伪造测试 | Reviewer/Reporter 文本 | test result 由子进程记录；model call 由 Provider 记录；Demo call 有 `simulated` 标记 |
 | 前端注入 | diff/log 中的 HTML | React 按纯文本渲染，不使用未清洗 HTML |
 
-MVP 的受控执行器不等同于容器或 OS 级 sandbox。项目只执行自带、可审查的 `sample_repo`，不应用它执行不可信的第三方代码。
+MVP 的受控执行器不等同于容器或 OS 级 sandbox。`RepositoryCatalog` 只接受服务端登记 ID，拒绝符号链接，并要求命令同时命中全局与仓库级白名单；当前仍只执行自带、可审查的 `sample_repo`，不应用它执行不可信的第三方代码。Git worktree backend 尚未启用。
 
 ## 11. 日志、时间线与统计
 

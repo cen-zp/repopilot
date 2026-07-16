@@ -142,6 +142,6 @@ Demo、DeepSeek 和 OpenAI 运行必须按 provider mode 分开汇总，报告�
 ## 10. 合理假设
 
 - RepoPilot 为本地单用户演示工具，后端通过单 Worker 顺序执行；租约过期 job 可恢复，但不承诺外部模型请求 exactly-once。
-- Worker 与 API 在同一应用进程中，SQLite 是队列、checkpoint、审批、attempt 与 artifacts 的事实源。
+- Worker 默认与 API 同进程，也可作为单独 OS 进程运行；SQLite 是队列、checkpoint、审批、attempt 与 artifacts 的事实源。
 - 超时通过应用层 deadline 和子进程 timeout 实现，不依赖外部任务队列。
-- MVP 只有一个项目自带的 `sample_repo`，使用全局文件/输出上限、固定 pytest argv 白名单和测试超时。
+- MVP 只有一个项目自带的 `sample_repo`；服务端 RepositoryCatalog 管理 ID 和仓库级命令白名单，并叠加全局文件/输出上限、固定 pytest argv 白名单和测试超时。

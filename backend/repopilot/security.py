@@ -43,11 +43,19 @@ class ControlledExecutor:
         self.timeout_seconds = timeout_seconds
         self.max_output_chars = max_output_chars
 
-    def run(self, repo: Path, command: list[str]) -> CommandResult:
+    def run(
+        self,
+        repo: Path,
+        command: list[str],
+        *,
+        repository_allowlist: frozenset[tuple[str, ...]] | None = None,
+    ) -> CommandResult:
         import time
 
         key = tuple(command)
-        if key not in self.ALLOWED:
+        if key not in self.ALLOWED or (
+            repository_allowlist is not None and key not in repository_allowlist
+        ):
             raise SecurityError("command is not in the controlled executor whitelist")
         repo = repo.resolve()
         started = time.monotonic()

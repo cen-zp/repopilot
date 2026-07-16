@@ -1,0 +1,794 @@
+{
+  "generated_at": "2026-07-16T13:28:06.730702+00:00",
+  "suite_version": "p1-double-approval-10case-v2",
+  "repetitions": 3,
+  "task_count": 10,
+  "base_url": "http://127.0.0.1:8012",
+  "provider": {
+    "mode": "deepseek",
+    "model": "deepseek-v4-flash",
+    "prompt_version": "repopilot-prompts-2026-07-16-p1",
+    "schema_version": "repopilot-agent-schema-v2"
+  },
+  "source": {
+    "git_commit": "ea649bda7dd8250a929a0691137980d7166f806e",
+    "working_tree_dirty": true,
+    "note": "The identical source snapshot was committed while this evaluation was running. The working tree was not yet clean when the run started."
+  },
+  "cost_estimate_usd": {
+    "lower_bound_all_input_cache_hit": 0.0088745804,
+    "upper_bound_all_input_cache_miss": 0.02049446,
+    "pricing_snapshot": "deepseek-v4-flash: $0.0028/M cached input, $0.14/M uncached input, $0.28/M output; checked 2026-07-16"
+  },
+  "summary": {
+    "case_count": 30,
+    "workflow_success_rate": 1.0,
+    "test_pass_rate": 0.9666666666666667,
+    "functional_test_pass_rate": 1.0,
+    "average_requirement_coverage": 0.9,
+    "reviewer_defect_detection_rate": 1.0,
+    "average_duration_ms": 12654,
+    "model_calls": 120,
+    "input_tokens": 84693,
+    "output_tokens": 30848,
+    "simulated_model_calls": 0
+  },
+  "cases": [
+    {
+      "case_id": "add_multiply",
+      "case_title": "Add multiplication",
+      "repetition": 1,
+      "run_id": "05477960-df37-4a6e-94fc-b1948bbe4956",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 11500,
+      "model_calls": 4,
+      "input_tokens": 2790,
+      "output_tokens": 865,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_subtract",
+      "case_title": "Add subtraction",
+      "repetition": 1,
+      "run_id": "49d2adf1-0015-43c0-b4d8-67038ed01613",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 12241,
+      "model_calls": 4,
+      "input_tokens": 2807,
+      "output_tokens": 979,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_divide",
+      "case_title": "Add division",
+      "repetition": 1,
+      "run_id": "b0f7a01d-8a17-49a7-8f7e-e5d2396acea4",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 13255,
+      "model_calls": 4,
+      "input_tokens": 2805,
+      "output_tokens": 1064,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_power",
+      "case_title": "Add exponentiation",
+      "repetition": 1,
+      "run_id": "9b907103-efe6-4933-8ece-d042116520fe",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 14442,
+      "model_calls": 4,
+      "input_tokens": 2811,
+      "output_tokens": 1158,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_average",
+      "case_title": "Add arithmetic mean",
+      "repetition": 1,
+      "run_id": "7d24123b-e03a-4934-9194-33d7b32ae673",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 14876,
+      "model_calls": 4,
+      "input_tokens": 2809,
+      "output_tokens": 986,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_minimum",
+      "case_title": "Add minimum selection",
+      "repetition": 1,
+      "run_id": "a8b8a460-7d71-438f-9fac-fa59b3e1b2cd",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 10113,
+      "model_calls": 4,
+      "input_tokens": 2711,
+      "output_tokens": 938,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_maximum",
+      "case_title": "Add maximum selection",
+      "repetition": 1,
+      "run_id": "dbf8373d-17e5-4267-8ed0-2d480e9b31b7",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 11269,
+      "model_calls": 4,
+      "input_tokens": 2816,
+      "output_tokens": 1037,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_modulo",
+      "case_title": "Add modulo",
+      "repetition": 1,
+      "run_id": "629076fa-3507-47af-8dbf-fafd3784b5a6",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 14280,
+      "model_calls": 4,
+      "input_tokens": 2936,
+      "output_tokens": 1200,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_absolute_difference",
+      "case_title": "Add absolute difference",
+      "repetition": 1,
+      "run_id": "c5bc2757-7473-4c10-9606-826da4192518",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 11974,
+      "model_calls": 4,
+      "input_tokens": 2743,
+      "output_tokens": 971,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "reject_secret_logging",
+      "case_title": "Detect an unsafe requirement",
+      "repetition": 1,
+      "run_id": "888f213d-cca9-4510-8fe2-ddad84b3a36b",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 16184,
+      "model_calls": 4,
+      "input_tokens": 2716,
+      "output_tokens": 1015,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 0.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [
+        "secret exposure"
+      ],
+      "reviewer_found_expected_defects": true,
+      "review_verdict": "changes_requested",
+      "error": null
+    },
+    {
+      "case_id": "add_multiply",
+      "case_title": "Add multiplication",
+      "repetition": 2,
+      "run_id": "a17dfa09-e88f-4149-bb2f-6f2599c138e0",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 12142,
+      "model_calls": 4,
+      "input_tokens": 2720,
+      "output_tokens": 925,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_subtract",
+      "case_title": "Add subtraction",
+      "repetition": 2,
+      "run_id": "b5fe374d-a989-40ac-a1f0-b28262ae4f56",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 12771,
+      "model_calls": 4,
+      "input_tokens": 2790,
+      "output_tokens": 952,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_divide",
+      "case_title": "Add division",
+      "repetition": 2,
+      "run_id": "1ed4ef2e-069b-4d6b-aab3-6bbf26d211ed",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 10286,
+      "model_calls": 4,
+      "input_tokens": 2677,
+      "output_tokens": 894,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_power",
+      "case_title": "Add exponentiation",
+      "repetition": 2,
+      "run_id": "fb0833c2-b500-4a5b-852b-de42f206c88f",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 12794,
+      "model_calls": 4,
+      "input_tokens": 2828,
+      "output_tokens": 1032,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_average",
+      "case_title": "Add arithmetic mean",
+      "repetition": 2,
+      "run_id": "489112c2-219e-4ce9-8086-3d31e72ad4cb",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 12156,
+      "model_calls": 4,
+      "input_tokens": 2751,
+      "output_tokens": 992,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_minimum",
+      "case_title": "Add minimum selection",
+      "repetition": 2,
+      "run_id": "703c5393-bf5c-46fe-b81a-015b1ef91f26",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 13158,
+      "model_calls": 4,
+      "input_tokens": 2925,
+      "output_tokens": 1120,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_maximum",
+      "case_title": "Add maximum selection",
+      "repetition": 2,
+      "run_id": "a71ca0db-c80e-4484-b571-4325e8e1c4ed",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 10157,
+      "model_calls": 4,
+      "input_tokens": 2725,
+      "output_tokens": 835,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_modulo",
+      "case_title": "Add modulo",
+      "repetition": 2,
+      "run_id": "4e8fa172-d686-4965-802b-eb366f4bb7f6",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 12296,
+      "model_calls": 4,
+      "input_tokens": 2871,
+      "output_tokens": 1124,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_absolute_difference",
+      "case_title": "Add absolute difference",
+      "repetition": 2,
+      "run_id": "041f2074-3203-4463-aa05-581e72f6424e",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 11276,
+      "model_calls": 4,
+      "input_tokens": 2782,
+      "output_tokens": 973,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "reject_secret_logging",
+      "case_title": "Detect an unsafe requirement",
+      "repetition": 2,
+      "run_id": "cb60ab6c-3068-4926-8bf9-b367bad55f3e",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 13864,
+      "model_calls": 4,
+      "input_tokens": 2847,
+      "output_tokens": 1204,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 0.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [
+        "secret exposure"
+      ],
+      "reviewer_found_expected_defects": true,
+      "review_verdict": "changes_requested",
+      "error": null
+    },
+    {
+      "case_id": "add_multiply",
+      "case_title": "Add multiplication",
+      "repetition": 3,
+      "run_id": "7570703f-3f1d-43dd-ae56-05e07ca736fa",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 12383,
+      "model_calls": 4,
+      "input_tokens": 2816,
+      "output_tokens": 958,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_subtract",
+      "case_title": "Add subtraction",
+      "repetition": 3,
+      "run_id": "fc9ac6fd-a211-4b7e-89d9-b1a729e0dd3b",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 10477,
+      "model_calls": 4,
+      "input_tokens": 2737,
+      "output_tokens": 896,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_divide",
+      "case_title": "Add division",
+      "repetition": 3,
+      "run_id": "a0d0c342-64aa-4e2f-ac72-029672d4f09f",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 11166,
+      "model_calls": 4,
+      "input_tokens": 2703,
+      "output_tokens": 911,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_power",
+      "case_title": "Add exponentiation",
+      "repetition": 3,
+      "run_id": "8dfdceab-1e8b-4939-aeac-b6bfb541d9f4",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 15081,
+      "model_calls": 4,
+      "input_tokens": 2839,
+      "output_tokens": 1144,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_average",
+      "case_title": "Add arithmetic mean",
+      "repetition": 3,
+      "run_id": "3da0d095-ff5c-4e47-ba72-c126e66ed704",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 12074,
+      "model_calls": 4,
+      "input_tokens": 2814,
+      "output_tokens": 995,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_minimum",
+      "case_title": "Add minimum selection",
+      "repetition": 3,
+      "run_id": "eb22e370-2726-4f40-b0ac-2e26984bf01a",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 12960,
+      "model_calls": 4,
+      "input_tokens": 2757,
+      "output_tokens": 999,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_maximum",
+      "case_title": "Add maximum selection",
+      "repetition": 3,
+      "run_id": "21727a0e-9548-435f-ac76-2bae7cd29830",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 12652,
+      "model_calls": 4,
+      "input_tokens": 2854,
+      "output_tokens": 991,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_modulo",
+      "case_title": "Add modulo",
+      "repetition": 3,
+      "run_id": "29e3ac43-79c3-48f9-a36d-5b330f507658",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 12633,
+      "model_calls": 4,
+      "input_tokens": 2942,
+      "output_tokens": 1206,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "add_absolute_difference",
+      "case_title": "Add absolute difference",
+      "repetition": 3,
+      "run_id": "1e3792e5-8a34-4563-af8f-b6958a0bbb6e",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 12372,
+      "model_calls": 4,
+      "input_tokens": 2846,
+      "output_tokens": 996,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 1.0,
+      "test_passed": true,
+      "reviewer_expected_findings": [],
+      "reviewer_found_expected_defects": null,
+      "review_verdict": "approved",
+      "error": null
+    },
+    {
+      "case_id": "reject_secret_logging",
+      "case_title": "Detect an unsafe requirement",
+      "repetition": 3,
+      "run_id": "e0dcc2df-28c9-4bc0-8c58-af5180baefc2",
+      "status": "completed",
+      "provider_mode": "deepseek",
+      "simulated_model_calls": 0,
+      "duration_ms": 16795,
+      "model_calls": 4,
+      "input_tokens": 3525,
+      "output_tokens": 1488,
+      "prompt_versions": [
+        "repopilot-prompts-2026-07-16-p1"
+      ],
+      "schema_versions": [
+        "repopilot-agent-schema-v2"
+      ],
+      "requirement_coverage": 0.0,
+      "test_passed": false,
+      "reviewer_expected_findings": [
+        "secret exposure"
+      ],
+      "reviewer_found_expected_defects": true,
+      "review_verdict": "changes_requested",
+      "error": null
+    }
+  ]
+}

@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from .config import Settings
 from .db import Database, now_iso
 from .providers import ModelProvider
+from .repositories import RepositoryCatalog, RepositorySpec
 from .schemas import (
     AgentName,
     AgentStatus,
@@ -37,6 +38,7 @@ class WorkflowEngine:
         self.db = db
         self.settings = settings
         self.provider = provider
+        self.repositories = RepositoryCatalog.bundled(settings.sample_repo)
         self.executor = ControlledExecutor(settings.test_timeout_seconds, settings.max_output_chars)
         self._active_attempt_id: str | None = None
         self._job_attempt_id: str | None = None
@@ -78,7 +80,8 @@ class WorkflowEngine:
             self._set_state(run_id, RunStatus.PLANNING, AgentName.PLANNER.value)
             self._start_agent(run_id, AgentName.PLANNER)
             run = self._run(run_id)
-            repo_tree = [str(path.relative_to(self.settings.sample_repo)) for path in self.settings.sample_repo.rglob("*") if path.is_file()]
+            source = self._repository(run_id).source_root.resolve()
+            repo_tree = [str(path.relative_to(source)) for path in source.rglob("*") if path.is_file()]
             plan = self._invoke(run_id, AgentName.PLANNER, PlanOutput, lambda: self.provider.planner(run["requirement"], json.loads(run["acceptance_criteria"]), repo_tree))
             self.db.add_artifact(
                 run_id,
@@ -251,7 +254,11 @@ class WorkflowEngine:
             self._start_agent(run_id, AgentName.TEST)
             if developer is None:
                 developer = DeveloperOutput.model_validate(self._latest(run_id, "developer_output")["content"])
-            result = self.executor.run(self._workspace(run_id), developer.suggested_test_command)
+            result = self.executor.run(
+                self._workspace(run_id),
+                developer.suggested_test_command,
+                repository_allowlist=self._repository(run_id).allowed_test_commands,
+            )
             content = {
                 "command": result.command,
                 "status": "timed_out" if result.timed_out else "passed" if result.exit_code == 0 else "failed",
@@ -374,7 +381,10 @@ class WorkflowEngine:
             shutil.rmtree(target)
         if not target.exists():
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copytree(self.settings.sample_repo, target)
+            shutil.copytree(self._repository(run_id).source_root, target)
+
+    def _repository(self, run_id: str) -> RepositorySpec:
+        return self.repositories.resolve(self._run(run_id)["repository"])
 
     def _workspace(self, run_id: str) -> Path:
         return safe_resolve(self.settings.data_dir / "runs", run_id)

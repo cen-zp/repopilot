@@ -27,6 +27,7 @@ SCHEMA_VERSION = "repopilot-agent-schema-v2"
 
 class ModelProvider(ABC):
     mode: str
+    model: str
     prompt_version = PROMPT_VERSION
     schema_version = SCHEMA_VERSION
 
