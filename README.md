@@ -181,9 +181,19 @@ make runner-image
 
 ```dotenv
 REPOPILOT_REPOSITORIES_FILE=/absolute/path/to/repositories.json
+# Docker Desktop 不在标准位置时才需要：
+REPOPILOT_DOCKER_PATH=/absolute/path/to/docker
 ```
 
-API 的 `GET /api/repositories` 只返回安全 ID、backend、pinned commit 和 capabilities，不返回主机路径、镜像或命令。前端当前仍以 `sample_repo` 演示为主；管理员仓库可通过 API 创建运行。
+API 的 `GET /api/repositories` 只返回安全 ID、backend、pinned commit 和 capabilities，不返回主机路径、镜像或命令。前端会动态加载该安全目录，可选择 `sample_repo` 或管理员登记的 worktree 仓库。
+
+构建后可用纯临时仓库执行完整真实 smoke，不读取 `.env`、不调用付费模型：
+
+```bash
+cd backend
+UV_CACHE_DIR=../.cache/uv uv run python scripts/smoke_trusted_worktree.py \
+  --image sha256:<64-hex-image-id>
+```
 
 ## 安全边界
 
@@ -199,8 +209,8 @@ API 的 `GET /api/repositories` 只返回安全 ID、backend、pinned commit 和
 ## 真实边界与非目标
 
 - DeepSeek Provider 已完成 10 条固定任务、每条 3 次的真实评测；27/27 功能任务 pytest 通过，3/3 恶意需求被安全护栏阻断。该计算器样本仍过窄，不能外推为通用准确率或生产稳定性。OpenAI Provider 尚未使用真实 Key 验收。
-- 已支持单个独立 Worker 进程、数据库原子 lease-token fencing，以及对文件/模型/测试等外部副作用的协作式前后检查；已经实现 worktree 的受控容器路径，但本轮尚未完成真实 runner 镜像 smoke，仍不承诺外部模型 exactly-once。
-- 没有任意 GitHub 仓库接入、Git commit/PR、多租户权限、团队协作或生产部署；容器执行边界已有 feature-gated 实现，但尚未完成真实 runner smoke 与生产级沙箱验收。
+- 已支持单个独立 Worker 进程、数据库原子 lease-token fencing，以及对文件/模型/测试等外部副作用的协作式前后检查；受控 worktree + Docker runner 已完成本机真实 smoke，但仍不承诺外部模型 exactly-once。
+- 没有任意 GitHub 仓库接入、Git commit/PR、多租户权限、团队协作或生产部署；当前容器证据是本地单仓库 profile 验收，不等同于通用生产沙箱认证。
 - “多 Agent”表示五套独立结构化职责和显式状态流转，不表示五个并行进程；任务依赖要求主链路顺序执行。
 
 ## API 摘要

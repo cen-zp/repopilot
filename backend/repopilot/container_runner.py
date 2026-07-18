@@ -30,6 +30,12 @@ _DIGEST_IMAGE = re.compile(
     r"^(?:sha256:[0-9a-f]{64}|[a-z0-9][a-z0-9._:/-]*@sha256:[0-9a-f]{64})$"
 )
 
+_DEFAULT_DOCKER_PATHS = (
+    Path("/usr/local/bin/docker"),
+    Path("/opt/homebrew/bin/docker"),
+    Path("/Applications/Docker.app/Contents/Resources/bin/docker"),
+)
+
 
 def is_pinned_container_image(image: str) -> bool:
     """Accept an immutable registry digest or local content-addressed image ID."""
@@ -223,14 +229,27 @@ class DockerContainerExecutor:
 
     def _docker_path(self) -> Path:
         if self._configured_docker_path is not None:
-            candidate = self._configured_docker_path.resolve()
-            if not candidate.is_file():
-                raise ContainerUnavailableError("Docker CLI is unavailable")
-            return candidate
-        found = shutil.which("docker", path=os.defpath)
-        if not found:
+            return self._validate_docker_candidate(self._configured_docker_path)
+
+        candidates = list(_DEFAULT_DOCKER_PATHS)
+        if found := shutil.which("docker", path=os.defpath):
+            candidates.append(Path(found))
+        for candidate in candidates:
+            try:
+                return self._validate_docker_candidate(candidate)
+            except ContainerUnavailableError:
+                continue
+        raise ContainerUnavailableError("Docker CLI is unavailable")
+
+    @staticmethod
+    def _validate_docker_candidate(candidate: Path) -> Path:
+        try:
+            resolved = candidate.resolve(strict=True)
+        except OSError as exc:
+            raise ContainerUnavailableError("Docker CLI is unavailable") from exc
+        if not resolved.is_file() or not os.access(resolved, os.X_OK):
             raise ContainerUnavailableError("Docker CLI is unavailable")
-        return Path(found).resolve()
+        return resolved
 
     def _require_local_daemon(self, docker: Path) -> None:
         try:

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
+import repopilot.container_runner as container_runner
 from repopilot.container_runner import (
     ContainerExecutionError,
     ContainerUnavailableError,
@@ -59,6 +61,7 @@ class TimeoutProcess(FakeProcess):
 def _executor(tmp_path: Path, **kwargs: object) -> DockerContainerExecutor:
     docker = tmp_path / "docker"
     docker.write_text("binary", encoding="utf-8")
+    docker.chmod(0o755)
     return DockerContainerExecutor(
         image=IMAGE,
         timeout_seconds=2,
@@ -156,11 +159,81 @@ def test_container_accepts_immutable_local_image_id(tmp_path: Path) -> None:
     assert executor.image == "sha256:" + "b" * 64
 
 
+def test_docker_discovery_uses_only_fixed_locations_and_os_defpath(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    untrusted = tmp_path / "untrusted" / "docker"
+    untrusted.parent.mkdir()
+    untrusted.write_text("binary", encoding="utf-8")
+    untrusted.chmod(0o755)
+    observed: dict[str, str] = {}
+
+    def fixed_path_only(name: str, *, path: str | None = None) -> str | None:
+        observed["name"] = name
+        observed["path"] = path or ""
+        return None
+
+    monkeypatch.setenv("PATH", str(untrusted.parent))
+    monkeypatch.setattr(container_runner, "_DEFAULT_DOCKER_PATHS", ())
+    monkeypatch.setattr(shutil, "which", fixed_path_only)
+    executor = DockerContainerExecutor(
+        image=IMAGE,
+        timeout_seconds=1,
+        max_output_chars=100,
+    )
+
+    with pytest.raises(ContainerUnavailableError, match="Docker CLI"):
+        executor._docker_path()
+
+    assert observed == {"name": "docker", "path": os.defpath}
+
+
+def test_docker_discovery_resolves_an_executable_fixed_candidate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docker = tmp_path / "docker-real"
+    docker.write_text("binary", encoding="utf-8")
+    docker.chmod(0o755)
+    link = tmp_path / "docker"
+    link.symlink_to(docker)
+    monkeypatch.setattr(container_runner, "_DEFAULT_DOCKER_PATHS", (link,))
+    monkeypatch.setattr(shutil, "which", lambda *args, **kwargs: None)
+    executor = DockerContainerExecutor(
+        image=IMAGE,
+        timeout_seconds=1,
+        max_output_chars=100,
+    )
+
+    assert executor._docker_path() == docker.resolve()
+
+
+@pytest.mark.parametrize("candidate_kind", ["directory", "non_executable"])
+def test_configured_docker_path_requires_an_executable_regular_file(
+    tmp_path: Path, candidate_kind: str
+) -> None:
+    docker = tmp_path / "docker"
+    if candidate_kind == "directory":
+        docker.mkdir()
+    else:
+        docker.write_text("binary", encoding="utf-8")
+        docker.chmod(0o600)
+    executor = DockerContainerExecutor(
+        image=IMAGE,
+        timeout_seconds=1,
+        max_output_chars=100,
+        docker_path=docker,
+    )
+
+    with pytest.raises(ContainerUnavailableError, match="Docker CLI"):
+        executor._docker_path()
+
+
 def test_container_fails_closed_when_docker_is_unavailable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     docker = tmp_path / "docker"
     docker.write_text("binary", encoding="utf-8")
+    docker.chmod(0o755)
     monkeypatch.setattr(
         subprocess,
         "run",

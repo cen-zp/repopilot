@@ -14,6 +14,7 @@ class Settings:
     data_dir: Path
     database_path: Path
     repositories_file: Path | None = None
+    docker_path: Path | None = None
     openai_api_key: str | None = None
     openai_model: str = "gpt-5-mini"
     deepseek_api_key: str | None = None
@@ -42,6 +43,11 @@ class Settings:
             repositories_file=(
                 Path(value).expanduser().resolve()
                 if (value := os.getenv("REPOPILOT_REPOSITORIES_FILE"))
+                else None
+            ),
+            docker_path=(
+                Path(value).expanduser().resolve()
+                if (value := os.getenv("REPOPILOT_DOCKER_PATH"))
                 else None
             ),
             openai_api_key=os.getenv("OPENAI_API_KEY") or None,

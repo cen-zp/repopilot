@@ -431,7 +431,7 @@ SQLite events 是 SSE 唯一事实源。`after` 与 `Last-Event-ID` 使用较大
 | 模型伪造测试 | Reviewer/Reporter 文本 | test result 由子进程记录；model call 由 Provider 记录；Demo call 有 `simulated` 标记 |
 | 前端注入 | diff/log 中的 HTML | React 按纯文本渲染，不使用未清洗 HTML |
 
-宿主 `ControlledExecutor` 只用于项目自带、可审查的 `sample_repo`，不等同于容器 sandbox。管理员 Git worktree 已接入独立 Docker 路径且没有宿主回退；不过真实 runner image smoke 尚未完成，因此当前只能称“feature-gated 实现和测试已完成”，不能称生产沙箱验收完成。
+宿主 `ControlledExecutor` 只用于项目自带、可审查的 `sample_repo`，不等同于容器 sandbox。管理员 Git worktree 已接入独立 Docker 路径且没有宿主回退；固定基础镜像 digest 的 runner 已完成临时 pinned Git 仓库真实 smoke，验证容器 pytest、源仓库不变与完成清理。该证据仍是本地 Python/pytest profile 验收，不能外推为通用生产沙箱认证。
 
 ## 11. 日志、时间线与统计
 

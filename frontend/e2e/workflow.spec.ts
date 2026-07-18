@@ -2,11 +2,32 @@ import { expect, test } from "@playwright/test";
 
 async function createDemoRun(page: import("@playwright/test").Page, suffix: string) {
   await page.goto("/runs/new");
+  await expect(page.getByLabel("目标仓库")).toHaveValue("sample_repo");
   await page.getByLabel("开发需求").fill(`Add a multiply(left, right) function and cover positive and negative inputs with pytest. E2E ${suffix}`);
   await page.getByLabel("验收标准").fill("multiply(3, 4) returns 12\npytest passes");
   await page.getByRole("button", { name: "启动工作流" }).click();
   await expect(page).toHaveURL(/\/runs\/[0-9a-f-]+$/);
 }
+
+test("repository selector loads the safe catalog and submits the selected id", async ({ page }) => {
+  await page.route("**/api/repositories", (route) => route.fulfill({
+    contentType: "application/json",
+    body: JSON.stringify([
+      { id: "sample_repo", backend: "copy", pinned_commit: null, capabilities: ["isolated_copy"] },
+      { id: "admin_repo", backend: "git_worktree", pinned_commit: "b".repeat(40), capabilities: ["pinned_worktree", "container_test"] },
+    ]),
+  }));
+
+  await page.goto("/runs/new");
+  await expect(page.getByLabel("目标仓库")).toHaveValue("sample_repo");
+  await page.getByLabel("目标仓库").selectOption("admin_repo");
+  await expect(page.getByText(/锁定提交 b{12}/)).toBeVisible();
+  await page.getByLabel("开发需求").fill("Verify repository selection payload.");
+
+  const createRequest = page.waitForRequest((request) => request.url().endsWith("/api/runs") && request.method() === "POST");
+  await page.getByRole("button", { name: "启动工作流" }).click();
+  expect((await createRequest).postDataJSON()).toMatchObject({ repository: "admin_repo" });
+});
 
 test("double approval survives reload, advances by SSE, and closes at terminal state", async ({ page }) => {
   await createDemoRun(page, "double-approval");

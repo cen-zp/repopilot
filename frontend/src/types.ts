@@ -30,6 +30,13 @@ export interface CreateRunInput {
   acceptanceCriteria?: string;
 }
 
+export interface Repository {
+  id: string;
+  backend: "copy" | "git_worktree";
+  pinnedCommit?: string;
+  capabilities: Array<"isolated_copy" | "pinned_worktree" | "container_test">;
+}
+
 export interface AgentRun {
   id: string;
   name: string;

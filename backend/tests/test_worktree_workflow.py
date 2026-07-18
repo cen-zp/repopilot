@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from repopilot.config import Settings
-from repopilot.container_runner import ContainerUnavailableError
+from repopilot.container_runner import ContainerUnavailableError, DockerContainerExecutor
 from repopilot.db import Database
 from repopilot.providers import DemoProvider
 from repopilot.repositories import RepositoryCatalog, RepositorySpec
@@ -79,6 +79,27 @@ def settings_for(tmp_path: Path, sample_repo: Path) -> Settings:
         test_timeout_seconds=2,
         agent_timeout_seconds=2,
     )
+
+
+def test_default_container_executor_receives_admin_docker_path(
+    tmp_path: Path,
+) -> None:
+    source, commit = committed_repository(tmp_path)
+    settings = settings_for(tmp_path, source)
+    settings.docker_path = tmp_path / "approved-docker"
+    db = Database(settings.database_path)
+    db.init()
+    engine = WorkflowEngine(
+        db,
+        settings,
+        DemoProvider(),
+        RepositoryCatalog([repository_spec(source, commit)]),
+    )
+
+    executor = engine._build_container_executor(repository_spec(source, commit))
+
+    assert isinstance(executor, DockerContainerExecutor)
+    assert executor._configured_docker_path == settings.docker_path
 
 
 class CapturingDemoProvider(DemoProvider):

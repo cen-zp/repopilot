@@ -1,6 +1,6 @@
 import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { API_BASE_URL, approveRun, createRun, getRun, getRunEventSequence, listRuns, openRunEventStream, rejectRun, retryRun } from "./api";
-import type { AgentRun, AgentState, ApprovalCheckpoint, CreateRunInput, LiveUpdateMode, PlanStep, RunExecution, RunRecord, RunStatus, TestResult } from "./types";
+import { API_BASE_URL, approveRun, createRun, getRun, getRunEventSequence, listRepositories, listRuns, openRunEventStream, rejectRun, retryRun } from "./api";
+import type { AgentRun, AgentState, ApprovalCheckpoint, CreateRunInput, LiveUpdateMode, PlanStep, Repository, RunExecution, RunRecord, RunStatus, TestResult } from "./types";
 
 const ACTIVE_STATUSES = new Set<RunStatus>(["created", "queued", "pending", "planning", "approved", "developing", "applying", "testing", "reviewing", "reporting"]);
 const TERMINAL_STATUSES = new Set<RunStatus>(["completed", "failed", "rejected", "cancelled"]);
@@ -169,12 +169,41 @@ function AppShell({ children, runs, runsError, refreshRuns }: { children: ReactN
 
 function NewRunPage({ onCreated }: { onCreated: (run: RunRecord) => void }) {
   const [form, setForm] = useState<CreateRunInput>({ requirement: "", repositoryId: "sample_repo", acceptanceCriteria: "" });
+  const [repositories, setRepositories] = useState<Repository[]>([]);
+  const [repositoriesLoading, setRepositoriesLoading] = useState(true);
+  const [repositoriesError, setRepositoriesError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
+
+  const loadRepositories = useCallback(async () => {
+    setRepositoriesLoading(true);
+    setRepositoriesError(undefined);
+    try {
+      const items = await listRepositories();
+      setRepositories(items);
+      setForm((current) => ({
+        ...current,
+        repositoryId: items.some((repository) => repository.id === "sample_repo")
+          ? "sample_repo"
+          : items[0]?.id ?? "",
+      }));
+    } catch (reason) {
+      setRepositories([]);
+      setRepositoriesError(reason instanceof Error ? reason.message : "加载仓库目录失败。");
+    } finally {
+      setRepositoriesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void loadRepositories(); }, [loadRepositories]);
+
+  const selectedRepository = repositories.find((repository) => repository.id === form.repositoryId);
+  const repositoryReady = !repositoriesLoading && !repositoriesError && repositories.length > 0 && selectedRepository !== undefined;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!form.requirement.trim()) { setError("请填写开发需求。"); return; }
+    if (!repositoryReady) { setError("请先加载并选择可用的安全仓库。"); return; }
     setSubmitting(true); setError(undefined);
     try { onCreated(await createRun({ ...form, requirement: form.requirement.trim(), acceptanceCriteria: form.acceptanceCriteria?.trim() })); }
     catch (reason) { setError(reason instanceof Error ? reason.message : "创建运行失败。"); }
@@ -183,8 +212,8 @@ function NewRunPage({ onCreated }: { onCreated: (run: RunRecord) => void }) {
 
   return <div className="page narrow-page">
     <header className="page-header">
-      <div><p className="eyebrow">NEW WORKFLOW RUN</p><h1>把需求转成交付证据</h1><p>Planner 会先分析需求和示例仓库。执行计划与精确 Diff 都必须经过人工批准。</p></div>
-      <span className="safety-chip"><span aria-hidden="true">◇</span> 安全示例仓库</span>
+      <div><p className="eyebrow">NEW WORKFLOW RUN</p><h1>把需求转成交付证据</h1><p>Planner 会先分析需求和所选仓库。执行计划与精确 Diff 都必须经过人工批准。</p></div>
+      <span className="safety-chip"><span aria-hidden="true">◇</span> 受控仓库目录</span>
     </header>
     <form className="create-form panel" onSubmit={submit}>
       <div className="form-section">
@@ -195,10 +224,21 @@ function NewRunPage({ onCreated }: { onCreated: (run: RunRecord) => void }) {
       <div className="form-grid">
         <div className="form-section">
           <label htmlFor="repository">目标仓库</label>
-          <select id="repository" value={form.repositoryId} onChange={(e) => setForm({ ...form, repositoryId: e.target.value })}>
-            <option value="sample_repo">RepoPilot 安全示例仓库</option>
+          <select id="repository" value={repositoryReady ? form.repositoryId : ""} disabled={!repositoryReady} aria-describedby="repository-help" onChange={(e) => setForm({ ...form, repositoryId: e.target.value })}>
+            {repositoriesLoading && <option value="">正在加载安全仓库…</option>}
+            {!repositoriesLoading && repositoriesError && <option value="">仓库目录加载失败</option>}
+            {!repositoriesLoading && !repositoriesError && repositories.length === 0 && <option value="">暂无可用仓库</option>}
+            {repositories.map((repository) => <option value={repository.id} key={repository.id}>
+              {repository.id === "sample_repo" ? "RepoPilot 安全示例仓库" : repository.id}
+            </option>)}
           </select>
-          <p className="field-help">MVP 仅允许操作项目自带的隔离仓库。</p>
+          <p className={`field-help ${repositoriesError ? "error-text" : ""}`} id="repository-help" role={repositoriesError ? "alert" : "status"}>
+            {repositoriesLoading ? "正在从后端加载可用的受控仓库。"
+              : repositoriesError ? <><span>{repositoriesError}</span><button className="text-button repository-retry" type="button" onClick={() => void loadRepositories()}>重试</button></>
+                : repositories.length === 0 ? "后端尚未配置可用的受控仓库。"
+                  : selectedRepository?.backend === "git_worktree" ? `将在锁定提交 ${selectedRepository.pinnedCommit?.slice(0, 12) ?? "未知"} 的隔离 worktree 中运行容器测试。`
+                    : "项目自带的安全示例仓库，每次运行使用独立副本。"}
+          </p>
         </div>
         <div className="form-section approval-note">
           <span className="approval-icon" aria-hidden="true">✓</span>
@@ -210,7 +250,7 @@ function NewRunPage({ onCreated }: { onCreated: (run: RunRecord) => void }) {
         <textarea id="criteria" rows={5} value={form.acceptanceCriteria} onChange={(e) => setForm({ ...form, acceptanceCriteria: e.target.value })} placeholder={"例如：\n- GET /tasks?status=done 返回已完成任务\n- 非法状态返回 422\n- 相关 pytest 全部通过"} />
       </div>
       {error && <div className="inline-error" role="alert"><strong>无法创建任务</strong><span>{error}</span></div>}
-      <div className="form-actions"><span>创建后自动进入 Planner 阶段</span><button className="button primary" type="submit" disabled={submitting}>{submitting ? "正在创建…" : "启动工作流"}<span aria-hidden="true">→</span></button></div>
+      <div className="form-actions"><span>创建后自动进入 Planner 阶段</span><button className="button primary" type="submit" disabled={submitting || !repositoryReady}>{submitting ? "正在创建…" : "启动工作流"}<span aria-hidden="true">→</span></button></div>
     </form>
   </div>;
 }

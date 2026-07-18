@@ -566,6 +566,7 @@ class WorkflowEngine:
             image=image,
             timeout_seconds=self.settings.test_timeout_seconds,
             max_output_chars=self.settings.max_output_chars,
+            docker_path=self.settings.docker_path,
         )
 
     def cleanup_workspace(

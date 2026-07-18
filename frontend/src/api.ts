@@ -8,6 +8,7 @@ import type {
   ExecutionState,
   ListRunsResponse,
   PlanStep,
+  Repository,
   ReviewResult,
   RunExecution,
   RunRecord,
@@ -318,6 +319,25 @@ export async function createRun(input: CreateRunInput): Promise<RunRecord> {
     }),
   });
   return normalizeRun(body);
+}
+
+export async function listRepositories(): Promise<Repository[]> {
+  const body = await request("/api/repositories");
+  return array(body).flatMap((value): Repository[] => {
+    const source = record(value);
+    const id = str(source.id);
+    const backend = str(source.backend);
+    if (!id || (backend !== "copy" && backend !== "git_worktree")) return [];
+    const allowedCapabilities = new Set<Repository["capabilities"][number]>(["isolated_copy", "pinned_worktree", "container_test"]);
+    return [{
+      id,
+      backend,
+      pinnedCommit: optionalStr(pick(source, "pinned_commit", "pinnedCommit")),
+      capabilities: array(source.capabilities)
+        .map((capability) => str(capability))
+        .filter((capability): capability is Repository["capabilities"][number] => allowedCapabilities.has(capability as Repository["capabilities"][number])),
+    }];
+  });
 }
 
 export async function listRuns(): Promise<ListRunsResponse> {

@@ -87,6 +87,7 @@ textarea { min-height: 108px; padding: 12px 13px; line-height: 1.55; resize: ver
 select { height: 42px; padding: 0 12px; }
 textarea:hover, select:hover { border-color: #4b5264; }
 textarea::placeholder { color: #5f6675; }
+.repository-retry { margin-left: 8px; color: #ffb0ba; text-decoration: underline; text-underline-offset: 2px; }
 .field-help { color: var(--ink-subtle); font-size: 11px; line-height: 1.45; }
 .form-grid { display: grid; grid-template-columns: 1.15fr .85fr; gap: 16px; margin-top: 22px; }
 .form-grid > .form-section { margin: 0; }

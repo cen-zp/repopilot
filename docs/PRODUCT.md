@@ -77,7 +77,7 @@ flowchart LR
 
 ### 6.1 新建任务页
 
-- 字段：需求（必填）、验收标准（可选）、仓库 ID。当前前端固定演示 `sample_repo`；管理员登记仓库可通过 API 使用。
+- 字段：需求（必填）、验收标准（可选）、仓库 ID。前端从安全 Catalog 动态加载 `sample_repo` 与管理员登记 worktree，仅提交所选 ID。
 - 明示当前模型模式：`DeepSeek`、`OpenAI` 或 `SIMULATED MODEL`。
 - 提交后进入运行详情页；创建接口快速返回 `queued`，单 Worker 完成 Planner 后进入 `awaiting_approval`。
 
