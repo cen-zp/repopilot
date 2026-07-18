@@ -1,4 +1,4 @@
-# RepoPilot 架构与协议（P1.0）
+# RepoPilot 架构与协议（P1 + P2 受控仓库接入）
 
 ## 1. 架构目标与技术决策
 
@@ -26,12 +26,16 @@ flowchart TB
     DEEPSEEK["DeepSeek Chat Completions JSON mode"]
     DEMO["Deterministic Demo Provider"]
     EXEC["ControlledExecutor"]
+    CATALOG["Administrator RepositoryCatalog"]
+    WORKTREE["Pinned Git worktree"]
+    CONTAINER["Digest-pinned Docker executor"]
     STORE["SQLite"]
     BASE["内置 sample_repo 基线"]
     COPY["data/runs/{run_id} 隔离副本"]
 
     UI -->|"REST + SSE / 轮询降级"| API
     API -->|"enqueue / approval CAS"| STORE
+    API -->|"repository ID only"| CATALOG
     STORE -->|"claim + renewable lease"| WORKER
     WORKER --> ORCH
     ORCH --> STORE
@@ -40,6 +44,9 @@ flowchart TB
     PROVIDER --> DEEPSEEK
     PROVIDER --> DEMO
     ORCH --> EXEC
+    CATALOG --> WORKTREE
+    ORCH --> WORKTREE
+    WORKTREE --> CONTAINER
     BASE -->|"生成候选 Diff 时复制；Diff 批准后应用"| COPY
     EXEC --> COPY
 ```
@@ -50,7 +57,7 @@ flowchart TB
 - `BackgroundWorker`：单线程领取 SQLite job，续租并回收过期 lease。
 - `WorkflowEngine`：唯一有权更新 run status 的组件，串联 Agent、人工门禁、隔离副本、测试与产物。
 - `ModelProvider`：为 Planner/Developer/Reviewer/Reporter 提供结构化结果，不改状态、不写代码、不运行 shell。
-- Test Agent：不伪造测试结果，它通过 `ControlledExecutor` 在隔离副本执行受控命令。
+- Test Agent：不伪造测试结果；内置样例通过宿主 `ControlledExecutor`，管理员 worktree 强制通过 Docker executor，二者都校验完整 argv。
 - SQLite：保存 run、job、lease、attempt、approval、checkpoint、Agent 投影、事件、产物、模型调用和评测报告。
 
 ## 3. 目录规划
@@ -71,12 +78,16 @@ RepoPilot/
 │  │  ├─ worker_process.py  # 独立 Worker 进程入口
 │  │  ├─ runtime.py         # API/Worker 共享依赖装配
 │  │  ├─ repositories.py    # 服务端仓库登记与策略目录
+│  │  ├─ workspaces.py      # pinned worktree、锁、状态与清理
+│  │  ├─ container_runner.py# fail-closed Docker pytest executor
+│  │  ├─ prompt_files.py    # 模型输入文件过滤和总量限制
 │  │  └─ workflow.py        # 状态机
 │  └─ tests/
 ├─ frontend/
 │  └─ src/                       # 新建任务、运行详情与证据组件
 ├─ sample_repo/                       # 应用自带的安全基线
-├─ data/runs/                         # gitignore 的运行副本
+├─ data/runs/                         # gitignore 的 sample_repo 运行副本
+├─ data/worktrees/                    # gitignore 的受控 worktree、状态与锁
 ├─ docs/
 ├─ .env.example
 └─ README.md
@@ -319,11 +330,11 @@ Planner 成功后，run 必须停在 `awaiting_approval`、`current_node=plan_ap
 - 不将任何 Agent 生成内容写入 run workspace；
 - 不执行测试命令。
 
-计划批准后 Worker 从基线创建 run workspace，但 Developer 只生成候选 Diff；此时 workspace 仍与基线一致，也不会执行测试。
+Planner 在生成计划前读取隔离副本或固定 commit worktree，但不会写入 Agent 生成内容。计划批准后 Worker 重建或重置该 workspace，Developer 只生成候选 Diff；此时 workspace 仍与基线一致，也不会执行测试。
 
 ### 7.2 Diff 批准
 
-候选 Diff 保存为不可变 patch artifact，并记录 ID 与 SHA-256。run 停在 `current_node=diff_approval`；批准请求必须显式携带 `checkpoint=diff`。后端在同一 SQLite 事务中校验 checkpoint/version、记录 approval、绑定当前 patch artifact 并入队 `apply_diff`。重复或过期批准返回 409。只有该 job 才能把获批内容写入 `data/runs/{run_id}`。
+候选 Diff 保存为不可变 patch artifact，并记录 ID 与 SHA-256。run 停在 `current_node=diff_approval`；批准请求必须显式携带 `checkpoint=diff`。后端在同一 SQLite 事务中校验 checkpoint/version、记录 approval、绑定当前 patch artifact 并入队 `apply_diff`。重复或过期批准返回 409。只有该 job 才能把获批内容写入 `data/runs/{run_id}` 的样例副本或 `data/worktrees/{run_id}` 的受控 worktree。
 
 ### 7.3 Reviewer 确认
 
@@ -331,7 +342,7 @@ Reviewer 返回 `human_confirmation` 时，复用 `awaiting_approval` 状态，�
 
 ## 8. SQLite 数据模型
 
-SQLite 启用 `foreign_keys=ON` 和 WAL，使用 `PRAGMA user_version=2` 做增量迁移。P1.0 在原表基础上新增三张事实表：
+SQLite 启用 `foreign_keys=ON` 和 WAL，当前使用 `PRAGMA user_version=3` 做增量迁移。P1 在原表基础上新增 job、attempt、approval 等事实表，v3 进一步加入 lease token fencing：
 
 ### `workflow_jobs`
 
@@ -349,7 +360,7 @@ SQLite 启用 `foreign_keys=ON` 和 WAL，使用 `PRAGMA user_version=2` 做增�
 
 除原字段外增加 `approval_checkpoint`、`checkpoint`、`version`、`approved_patch_artifact_id`、`active_attempt_id`。
 
-`repository` 是 Schema 限定的 `sample_repo`，不是用户输入路径。`failed_node` 为默认重试位置。
+`repository` 是严格格式的 Catalog ID，不是用户输入路径。默认 Catalog 只有 `sample_repo`；管理员文件才持有 trusted source path、pinned commit、container image 和测试 argv。`failed_node` 为默认重试位置。
 
 ### `agents`
 
@@ -379,7 +390,7 @@ SQLite 启用 `foreign_keys=ON` 和 WAL，使用 `PRAGMA user_version=2` 做增�
 
 ### 请求/Response Schema
 
-- `CreateRunRequest`: `requirement` 5..12,000 字符，`acceptance_criteria` 最多 30 项，`repository` 只能是 `sample_repo`。
+- `CreateRunRequest`: `requirement` 5..12,000 字符，`acceptance_criteria` 最多 30 项，`repository` 只能是严格 ID；额外 path/ref/command 字段被拒绝，ID 再由服务端 Catalog 解析。
 - `ApprovalRequest`: 必填 `checkpoint=plan|diff|reviewer_confirmation`，可选 `note` 最长 2,000 字符。
 - `RetryRequest`: 可选 `from_node`，只能为 `planner|developer|test|reviewer|reporter`。
 - `RunDetail`: run summary + approval checkpoint + execution + attempts + approvals + agents + events + artifacts + stats。
@@ -388,6 +399,7 @@ SQLite 启用 `foreign_keys=ON` 和 WAL，使用 `PRAGMA user_version=2` 做增�
 | 方法 | 路径 | 用途 | 返回/错误 |
 | --- | --- | --- | --- |
 | `GET` | `/api/health` | 健康检查与 provider mode | `HealthResponse` |
+| `GET` | `/api/repositories` | 列出不含主机路径/镜像/命令的安全仓库能力 | `RepositoryView[]` |
 | `POST` | `/api/runs` | 创建 run 并入队 Planner | 201 `RunDetail` |
 | `GET` | `/api/runs` | 列出运行 | `RunSummary[]` |
 | `GET` | `/api/runs/{run_id}` | 获取状态、Agent、时间线、产物和统计 | 200/404 |
@@ -406,17 +418,20 @@ SQLite events 是 SSE 唯一事实源。`after` 与 `Last-Event-ID` 使用较大
 | 威胁 | 攻击面 | MVP 缓解 |
 | --- | --- | --- |
 | 路径穿越 | Developer file path、run id | `PurePosixPath` 预校验 + `safe_resolve` 后验证仍在 root；拒绝绝对路径、`..`、`~` |
-| 任意本地路径 | 新建 run | `CreateRunRequest.repository` 是 Literal `sample_repo`，客户端不提交文件系统路径 |
+| 任意本地路径/ref/命令 | 新建 run | 请求只含严格 repository ID；服务端管理员文件保存绝对 path、完整 commit、不可变 image 和受控 argv |
 | Shell 注入 | `suggested_test_command` | `ControlledExecutor` 校验完整 argv 白名单，不使用 shell，限定 cwd/timeout/output |
 | 未批准写入 | Developer/Apply | 计划门只授权生成 Diff；Diff 门绑定 artifact/hash 后才应用；永不回写基线 |
-| Prompt injection | 需求或仓库内容 | 模型没有 shell/任意文件工具；执行权限由代码层固定，不信任模型命令 |
+| Prompt injection/数据出境 | 需求或仓库内容 | 模型没有 shell/任意文件工具；统一排除 `.git`、`.env`、凭据、私钥、证书与缓存并限制文件总量；执行权限由代码层固定 |
+| Git checkout 副作用 | `.gitattributes`、hooks、submodule、symlink | checkout 前检查 pinned tree；拒绝 attributes/submodule/symlink/超限树，禁 hooks/全局配置，以 common-dir lock 串行 |
+| 不可信测试代码 | 管理员 Git worktree | 强制 digest/image-ID 容器，`--pull=never`、禁网、非 root、只读 rootfs、cap-drop、资源/输出/超时限制；无 Docker 时 fail closed |
+| 丢租约旧 Worker | Provider/result/artifact/workspace/test | SQLite mutation 在同一 `BEGIN IMMEDIATE` 事务内校验 job owner+token+expiry+run；workspace、pytest 和模型等外部副作用保留前后协作式检查；不宣称已发请求 exactly-once |
 | 密钥泄露 | 前端、日志、DB、sample repo | API key 只在后端 `.env`；提供 `.env.example`；错误中替换 key；前端不包含 key |
 | 无限 Agent 循环 | Reviewer changes requested | `MAX_ITERATIONS` 硬上限 |
 | 资源耗尽 | 超长 prompt/output/test | Pydantic 输入上限、文件/输出上限、Agent/Test timeout |
 | 模型伪造测试 | Reviewer/Reporter 文本 | test result 由子进程记录；model call 由 Provider 记录；Demo call 有 `simulated` 标记 |
 | 前端注入 | diff/log 中的 HTML | React 按纯文本渲染，不使用未清洗 HTML |
 
-MVP 的受控执行器不等同于容器或 OS 级 sandbox。`RepositoryCatalog` 只接受服务端登记 ID，拒绝符号链接，并要求命令同时命中全局与仓库级白名单；当前仍只执行自带、可审查的 `sample_repo`，不应用它执行不可信的第三方代码。Git worktree backend 尚未启用。
+宿主 `ControlledExecutor` 只用于项目自带、可审查的 `sample_repo`，不等同于容器 sandbox。管理员 Git worktree 已接入独立 Docker 路径且没有宿主回退；不过真实 runner image smoke 尚未完成，因此当前只能称“feature-gated 实现和测试已完成”，不能称生产沙箱验收完成。
 
 ## 11. 日志、时间线与统计
 

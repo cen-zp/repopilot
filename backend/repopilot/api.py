@@ -12,7 +12,8 @@ from fastapi.responses import StreamingResponse
 
 from .db import Database
 from .evaluation import EvaluationRunner
-from .schemas import ApprovalRequest, CreateRunRequest, EvaluationReport, ExecutionView, HealthResponse, RetryRequest, RunDetail, RunSummary, StatsView
+from .schemas import ApprovalRequest, CreateRunRequest, EvaluationReport, ExecutionView, HealthResponse, RepositoryView, RetryRequest, RunDetail, RunSummary, StatsView
+from .security import SecurityError
 from .workflow import WorkflowEngine, WorkflowError
 
 router = APIRouter(prefix="/api")
@@ -119,12 +120,34 @@ def health(request: Request) -> HealthResponse:
 
 @router.post("/runs", response_model=RunDetail, status_code=status.HTTP_201_CREATED)
 def create_run(body: CreateRunRequest, request: Request) -> RunDetail:
-    db, _ = services(request)
+    db, engine = services(request)
+    try:
+        engine.repositories.resolve(body.repository)
+    except SecurityError as exc:
+        raise HTTPException(status_code=404, detail="repository not found") from exc
     run_id = str(uuid.uuid4())
     db.create_run(run_id, body.requirement, body.acceptance_criteria, body.repository, request.app.state.provider.mode)
     db.enqueue_job(run_id, "plan", trigger="initial")
     request.app.state.worker.wake()
     return run_detail(db, run_id)
+
+
+@router.get("/repositories", response_model=list[RepositoryView])
+def list_repositories(request: Request) -> list[RepositoryView]:
+    _, engine = services(request)
+    return [
+        RepositoryView(
+            id=registration.repository_id,
+            backend=registration.workspace_backend,
+            pinned_commit=registration.pinned_commit,
+            capabilities=(
+                ["isolated_copy"]
+                if registration.workspace_backend == "copy"
+                else ["pinned_worktree", "container_test"]
+            ),
+        )
+        for registration in engine.repositories.registrations()
+    ]
 
 
 @router.get("/runs", response_model=list[RunSummary])
@@ -176,11 +199,12 @@ def approve_run(run_id: str, body: ApprovalRequest, request: Request) -> RunDeta
 
 @router.post("/runs/{run_id}/reject", response_model=RunDetail)
 def reject_run(run_id: str, body: ApprovalRequest, request: Request) -> RunDetail:
-    db, _ = services(request)
+    db, engine = services(request)
     if not db.get_run(run_id):
         raise HTTPException(status_code=404, detail="run not found")
     try:
         db.reject_run_checkpoint(run_id, body.checkpoint.value, body.note)
+        engine.cleanup_workspace(run_id, reason="rejected")
     except (WorkflowError, ValueError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return run_detail(db, run_id)
@@ -202,6 +226,12 @@ def retry_run(run_id: str, body: RetryRequest, request: Request) -> RunDetail:
 @router.post("/evaluations", response_model=EvaluationReport, status_code=status.HTTP_201_CREATED)
 def run_evaluation(request: Request) -> EvaluationReport:
     db, engine = services(request)
+    settings = request.app.state.settings
+    if not engine.provider.mode.startswith("demo") and not settings.paid_evaluations_enabled:
+        raise HTTPException(
+            status_code=403,
+            detail="paid evaluations are disabled; set ALLOW_PAID_EVALUATIONS=true explicitly",
+        )
     return EvaluationRunner(db, engine).run()
 
 

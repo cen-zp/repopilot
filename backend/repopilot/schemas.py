@@ -119,9 +119,22 @@ class ProviderResult(BaseModel):
 
 
 class CreateRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     requirement: str = Field(min_length=5, max_length=12_000)
     acceptance_criteria: list[str] = Field(default_factory=list, max_length=30)
-    repository: Literal["sample_repo"] = "sample_repo"
+    repository: str = Field(
+        default="sample_repo", pattern=r"^[a-z][a-z0-9_-]{0,63}$"
+    )
+
+
+class RepositoryView(BaseModel):
+    id: str
+    backend: Literal["copy", "git_worktree"]
+    pinned_commit: str | None = None
+    capabilities: list[
+        Literal["isolated_copy", "pinned_worktree", "container_test"]
+    ]
 
 
 class ApprovalRequest(BaseModel):

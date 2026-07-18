@@ -13,6 +13,7 @@ class Settings:
     sample_repo: Path
     data_dir: Path
     database_path: Path
+    repositories_file: Path | None = None
     openai_api_key: str | None = None
     openai_model: str = "gpt-5-mini"
     deepseek_api_key: str | None = None
@@ -26,6 +27,7 @@ class Settings:
     worker_enabled: bool = True
     worker_poll_seconds: float = 0.2
     worker_lease_seconds: float = 120.0
+    paid_evaluations_enabled: bool = False
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -37,6 +39,11 @@ class Settings:
             sample_repo=(backend_dir.parent / "sample_repo").resolve(),
             data_dir=data_dir,
             database_path=Path(os.getenv("REPOPILOT_DB_PATH", data_dir / "repopilot.db")).resolve(),
+            repositories_file=(
+                Path(value).expanduser().resolve()
+                if (value := os.getenv("REPOPILOT_REPOSITORIES_FILE"))
+                else None
+            ),
             openai_api_key=os.getenv("OPENAI_API_KEY") or None,
             openai_model=os.getenv("OPENAI_MODEL", "gpt-5-mini"),
             deepseek_api_key=os.getenv("DEEPSEEK_API_KEY") or None,
@@ -50,6 +57,10 @@ class Settings:
             worker_enabled=os.getenv("WORKER_ENABLED", "true").lower() not in {"0", "false", "no"},
             worker_poll_seconds=float(os.getenv("WORKER_POLL_SECONDS", "0.2")),
             worker_lease_seconds=float(os.getenv("WORKER_LEASE_SECONDS", "120")),
+            paid_evaluations_enabled=os.getenv(
+                "ALLOW_PAID_EVALUATIONS", "false"
+            ).lower()
+            in {"1", "true", "yes"},
         )
 
     def prepare(self) -> None:

@@ -4,15 +4,21 @@ import hashlib
 import json
 import sqlite3
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from .schemas import AgentName, AgentStatus, RunStatus
 
 
 PROMPT_VERSION = "repopilot-prompts-2026-07-16-p1"
 SCHEMA_VERSION = "repopilot-agent-schema-v2"
+
+
+class LeaseLostError(RuntimeError):
+    """Raised when a worker tries to continue after its durable lease is lost."""
 
 
 def now_iso() -> str:
@@ -27,6 +33,9 @@ class Database:
     def __init__(self, path: Path):
         self.path = path
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._active_lease: ContextVar[tuple[int, str, str] | None] = ContextVar(
+            f"repopilot_db_lease_{id(self)}", default=None
+        )
 
     def connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=10)
@@ -34,6 +43,55 @@ class Database:
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("PRAGMA journal_mode = WAL")
         return conn
+
+    @contextmanager
+    def lease_fence(self, lease: tuple[int, str, str]) -> Iterator[None]:
+        """Atomically fence mutations performed for one claimed worker job."""
+
+        token = self._active_lease.set(lease)
+        try:
+            yield
+        finally:
+            self._active_lease.reset(token)
+
+    def _begin_fenced_write(
+        self,
+        conn: sqlite3.Connection,
+        expected_run_id: str | None = None,
+    ) -> None:
+        conn.execute("BEGIN IMMEDIATE")
+        self._assert_active_lease_in_conn(conn, expected_run_id)
+
+    def _assert_active_lease_in_conn(
+        self,
+        conn: sqlite3.Connection,
+        expected_run_id: str | None,
+    ) -> None:
+        lease = self._active_lease.get()
+        if lease is not None:
+            self._assert_job_lease_in_conn(
+                conn, *lease, expected_run_id=expected_run_id
+            )
+
+    def _assert_job_lease_in_conn(
+        self,
+        conn: sqlite3.Connection,
+        job_id: int,
+        worker_id: str,
+        lease_token: str,
+        *,
+        expected_run_id: str | None = None,
+    ) -> None:
+        row = conn.execute(
+            """SELECT run_id FROM workflow_jobs
+               WHERE id=? AND status='running' AND lease_owner=? AND lease_token=?
+                 AND lease_expires_at>=?""",
+            (job_id, worker_id, lease_token, now_iso()),
+        ).fetchone()
+        if not row or (
+            expected_run_id is not None and row["run_id"] != expected_run_id
+        ):
+            raise LeaseLostError("worker lease was lost; workflow execution fenced")
 
     def _ensure_column(self, conn: sqlite3.Connection, table: str, definition: str) -> None:
         name = definition.split()[0]
@@ -172,6 +230,7 @@ class Database:
         keys = list(fields)
         sql = ", ".join(f"{key}=?" for key in keys)
         with self.connect() as conn:
+            self._begin_fenced_write(conn, run_id)
             conn.execute(f"UPDATE runs SET {sql} WHERE id=?", [fields[key] for key in keys] + [run_id])
 
     def update_agent(self, run_id: str, name: str, **fields: Any) -> None:
@@ -180,6 +239,7 @@ class Database:
         keys = list(fields)
         sql = ", ".join(f"{key}=?" for key in keys)
         with self.connect() as conn:
+            self._begin_fenced_write(conn, run_id)
             conn.execute(f"UPDATE agents SET {sql} WHERE run_id=? AND name=?", [fields[key] for key in keys] + [run_id, name])
 
     def _add_event_in_conn(self, conn: sqlite3.Connection, run_id: str, event_type: str, node: str | None, message: str, payload: dict[str, Any], attempt_id: str | None = None) -> None:
@@ -191,7 +251,7 @@ class Database:
 
     def add_event(self, run_id: str, event_type: str, node: str | None, message: str, payload: dict[str, Any] | None = None, *, attempt_id: str | None = None) -> None:
         with self.connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+            self._begin_fenced_write(conn, run_id)
             self._add_event_in_conn(conn, run_id, event_type, str(node) if node is not None else None, message, payload or {}, attempt_id)
 
     def list_events_after(self, run_id: str, sequence: int, *, limit: int = 100) -> list[dict[str, Any]]:
@@ -223,6 +283,7 @@ class Database:
         encoded = _json(content)
         digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
         with self.connect() as conn:
+            self._begin_fenced_write(conn, run_id)
             revision = conn.execute("SELECT COALESCE(MAX(revision),0)+1 FROM artifacts WHERE run_id=? AND kind=?", (run_id, kind)).fetchone()[0]
             cursor = conn.execute(
                 "INSERT INTO artifacts(run_id,kind,name,content,created_at,attempt_id,node,revision,content_sha256) VALUES(?,?,?,?,?,?,?,?,?)",
@@ -242,6 +303,7 @@ class Database:
 
     def add_model_call(self, run_id: str, agent: str, model: str, simulated: bool, input_tokens: int, output_tokens: int, duration_ms: int, success: bool, error: str | None = None, *, attempt_id: str | None = None, provider: str | None = None, prompt_version: str | None = None, schema_version: str | None = None) -> None:
         with self.connect() as conn:
+            self._begin_fenced_write(conn, run_id)
             conn.execute(
                 """INSERT INTO model_calls(
                     run_id,agent,model,simulated,input_tokens,output_tokens,duration_ms,success,error,created_at,
@@ -296,7 +358,7 @@ class Database:
 
     def enqueue_job(self, run_id: str, action: str, *, trigger: str = "initial", idempotency_key: str | None = None) -> dict[str, Any]:
         with self.connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+            self._begin_fenced_write(conn, run_id)
             return self._enqueue_in_conn(conn, run_id, action, trigger, idempotency_key)
 
     def recover_expired_jobs(self) -> int:
@@ -341,6 +403,16 @@ class Database:
                 (now_value, (now + timedelta(seconds=lease_seconds)).isoformat(), now_value, job_id, worker_id, lease_token, now_value),
             ).rowcount == 1
 
+    def assert_job_lease(self, job_id: int, worker_id: str, lease_token: str) -> None:
+        """Fence cooperative workflow side effects with the current lease claim.
+
+        This does not make an already-issued provider request exactly-once. It
+        ensures its result and later workflow side effects are discarded when
+        the worker no longer owns the job.
+        """
+        with self.connect() as conn:
+            self._assert_job_lease_in_conn(conn, job_id, worker_id, lease_token)
+
     def complete_job(self, job_id: int, worker_id: str, lease_token: str) -> None:
         now = now_iso()
         with self.connect() as conn:
@@ -383,7 +455,7 @@ class Database:
 
     def start_attempt(self, run_id: str, node: str, *, trigger: str = "agent") -> str:
         with self.connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+            self._begin_fenced_write(conn, run_id)
             run = conn.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
             if not run:
                 raise ValueError("run not found")
@@ -401,10 +473,24 @@ class Database:
 
     def complete_attempt(self, attempt_id: str, checkpoint_after: str | None = None) -> None:
         with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            attempt = conn.execute(
+                "SELECT run_id FROM workflow_attempts WHERE id=?", (attempt_id,)
+            ).fetchone()
+            self._assert_active_lease_in_conn(
+                conn, attempt["run_id"] if attempt else None
+            )
             conn.execute("UPDATE workflow_attempts SET status='succeeded',checkpoint_after=?,finished_at=? WHERE id=?", (checkpoint_after, now_iso(), attempt_id))
 
     def fail_attempt(self, attempt_id: str, error: str) -> None:
         with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            attempt = conn.execute(
+                "SELECT run_id FROM workflow_attempts WHERE id=?", (attempt_id,)
+            ).fetchone()
+            self._assert_active_lease_in_conn(
+                conn, attempt["run_id"] if attempt else None
+            )
             conn.execute("UPDATE workflow_attempts SET status='failed',error=?,finished_at=? WHERE id=?", (error[:2000], now_iso(), attempt_id))
 
     def list_approvals(self, run_id: str) -> list[dict[str, Any]]:

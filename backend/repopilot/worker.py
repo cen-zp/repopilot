@@ -5,7 +5,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
-from .db import Database
+from .db import Database, LeaseLostError
 
 
 class BackgroundWorker:
@@ -81,6 +81,10 @@ class BackgroundWorker:
             if lease_lost.is_set():
                 return True
             self.db.complete_job(int(job["id"]), self.worker_id, lease_token)
+        except LeaseLostError:
+            # A replacement owner is responsible for recovery. The stale
+            # worker must not mutate the replacement claim or mark it failed.
+            pass
         except Exception as exc:
             self.db.fail_job(int(job["id"]), self.worker_id, lease_token, str(exc))
         finally:

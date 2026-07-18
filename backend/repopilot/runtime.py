@@ -5,8 +5,10 @@ from dataclasses import dataclass
 from .config import Settings
 from .db import Database
 from .providers import ModelProvider, build_provider
+from .repositories import RepositoryCatalog
 from .worker import BackgroundWorker
-from .workflow import WorkflowEngine
+from .workflow import ContainerExecutorFactory, WorkflowEngine
+from .workspaces import GitWorktreeManager
 
 
 @dataclass(slots=True)
@@ -16,15 +18,26 @@ class Runtime:
     settings: Settings
     db: Database
     provider: ModelProvider
+    repositories: RepositoryCatalog
     engine: WorkflowEngine
     worker: BackgroundWorker
 
 
-def build_runtime(settings: Settings | None = None, provider: ModelProvider | None = None) -> Runtime:
+def build_runtime(
+    settings: Settings | None = None,
+    provider: ModelProvider | None = None,
+    repositories: RepositoryCatalog | None = None,
+    *,
+    worktree_manager: GitWorktreeManager | None = None,
+    container_executor_factory: ContainerExecutorFactory | None = None,
+) -> Runtime:
     settings = settings or Settings.from_env()
     settings.prepare()
     db = Database(settings.database_path)
     db.init()
+    repositories = repositories or RepositoryCatalog.from_admin_file(
+        settings.sample_repo, settings.repositories_file
+    )
     provider = provider or build_provider(
         provider_name=settings.model_provider,
         deepseek_api_key=settings.deepseek_api_key,
@@ -33,11 +46,25 @@ def build_runtime(settings: Settings | None = None, provider: ModelProvider | No
         openai_api_key=settings.openai_api_key,
         openai_model=settings.openai_model,
     )
-    engine = WorkflowEngine(db, settings, provider)
+    engine = WorkflowEngine(
+        db,
+        settings,
+        provider,
+        repositories,
+        worktree_manager=worktree_manager,
+        container_executor_factory=container_executor_factory,
+    )
     worker = BackgroundWorker(
         db,
         engine.execute_job,
         lease_seconds=settings.worker_lease_seconds,
         poll_interval=settings.worker_poll_seconds,
     )
-    return Runtime(settings=settings, db=db, provider=provider, engine=engine, worker=worker)
+    return Runtime(
+        settings=settings,
+        db=db,
+        provider=provider,
+        repositories=repositories,
+        engine=engine,
+        worker=worker,
+    )

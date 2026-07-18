@@ -82,6 +82,14 @@ def assert_workspace_not_applied(sample_repo: Path, workspace: Path) -> None:
         assert candidate.read_bytes() == source.read_bytes(), f"diff was applied before approval: {relative}"
 
 
+def expire_job(db: Database, job_id: int) -> None:
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE workflow_jobs SET lease_expires_at=? WHERE id=?",
+            ("2000-01-01T00:00:00+00:00", job_id),
+        )
+
+
 def test_worker_reaches_plan_then_diff_gate_without_applying_workspace(settings) -> None:
     with TestClient(create_app(settings, DemoProvider())) as client:
         created = create_run(client)
@@ -297,6 +305,121 @@ def test_lease_token_fences_stale_claim_even_when_worker_id_is_reused(settings) 
 
     db.complete_job(replacement["id"], "stable-worker-name", replacement["lease_token"])
     assert db.list_jobs(run_id)[0]["status"] == "succeeded"
+
+
+def test_lost_lease_discards_model_result_before_patch_persistence_and_new_owner_recovers(settings) -> None:
+    class BlockingDeveloperProvider(DemoProvider):
+        def __init__(self) -> None:
+            self.started = threading.Event()
+            self.release = threading.Event()
+
+        def developer(self, requirement, plan, repo):
+            self.started.set()
+            assert self.release.wait(2)
+            return super().developer(requirement, plan, repo)
+
+    db = Database(settings.database_path)
+    db.init()
+    provider = BlockingDeveloperProvider()
+    engine = WorkflowEngine(db, settings, provider)
+    worker = BackgroundWorker(
+        db,
+        engine.execute_job,
+        lease_seconds=30,
+        poll_interval=0.01,
+        worker_id="stale-model-worker",
+    )
+    run_id = str(uuid.uuid4())
+    db.create_run(run_id, "Add multiply and tests", [], "sample_repo", provider.mode)
+    db.enqueue_job(run_id, "plan")
+    assert worker.run_once()
+    db.approve_run_checkpoint(run_id, "plan", "approved")
+
+    thread = threading.Thread(target=worker.run_once)
+    thread.start()
+    assert provider.started.wait(1)
+    stale_job = db.list_jobs(run_id)[-1]
+    expire_job(db, stale_job["id"])
+    replacement = db.claim_job("replacement-model-worker", 30)
+    assert replacement is not None
+
+    provider.release.set()
+    thread.join(timeout=2)
+    assert not thread.is_alive()
+
+    _, _, artifacts, _ = db.detail_parts(run_id)
+    assert not any(item["kind"] in {"developer_output", "patch"} for item in artifacts)
+    with db.connect() as conn:
+        persisted_developer_calls = conn.execute(
+            "SELECT COUNT(*) FROM model_calls WHERE run_id=? AND agent='developer'",
+            (run_id,),
+        ).fetchone()[0]
+    assert persisted_developer_calls == 0
+    still_owned = db.list_jobs(run_id)[-1]
+    assert still_owned["status"] == "running"
+    assert still_owned["lease_owner"] == "replacement-model-worker"
+    assert still_owned["lease_token"] == replacement["lease_token"]
+
+    WorkflowEngine(db, settings, DemoProvider()).execute_job(replacement)
+    db.complete_job(replacement["id"], replacement["lease_owner"], replacement["lease_token"])
+    _, _, recovered_artifacts, _ = db.detail_parts(run_id)
+    assert any(item["kind"] == "patch" for item in recovered_artifacts)
+    assert db.list_jobs(run_id)[-1]["status"] == "succeeded"
+
+
+def test_lost_lease_before_apply_blocks_workspace_writes_tests_and_completion_then_recovers(settings) -> None:
+    db = Database(settings.database_path)
+    db.init()
+    setup_engine = WorkflowEngine(db, settings, DemoProvider())
+    setup_worker = BackgroundWorker(db, setup_engine.execute_job, lease_seconds=30, poll_interval=0.01)
+    run_id = str(uuid.uuid4())
+    db.create_run(run_id, "Add multiply and tests", [], "sample_repo", "demo_simulated")
+    db.enqueue_job(run_id, "plan")
+    assert setup_worker.run_once()
+    db.approve_run_checkpoint(run_id, "plan", "approved")
+    assert setup_worker.run_once()
+    db.approve_run_checkpoint(run_id, "diff", "approved")
+
+    stale_engine = WorkflowEngine(db, settings, DemoProvider())
+    original_prepare = stale_engine._prepare_workspace
+    replacement: dict = {}
+
+    def lose_lease_after_reset(candidate_run_id: str, reset: bool) -> None:
+        original_prepare(candidate_run_id, reset)
+        running = db.list_jobs(run_id)[-1]
+        expire_job(db, running["id"])
+        claimed = db.claim_job("replacement-apply-worker", 30)
+        assert claimed is not None
+        replacement.update(claimed)
+
+    stale_engine._prepare_workspace = lose_lease_after_reset  # type: ignore[method-assign]
+    stale_engine.executor.run = lambda *args, **kwargs: pytest.fail("stale worker must not start pytest")  # type: ignore[method-assign]
+    stale_worker = BackgroundWorker(
+        db,
+        stale_engine.execute_job,
+        lease_seconds=30,
+        poll_interval=0.01,
+        worker_id="stale-apply-worker",
+    )
+    assert stale_worker.run_once()
+
+    assert replacement
+    assert_workspace_not_applied(settings.sample_repo, settings.data_dir / "runs" / run_id)
+    _, events, artifacts, _ = db.detail_parts(run_id)
+    assert not any(item["kind"] == "test_result" for item in artifacts)
+    assert not any(event["event_type"] == "patch.applied" for event in events)
+    running = db.list_jobs(run_id)[-1]
+    assert running["status"] == "running"
+    assert running["lease_owner"] == "replacement-apply-worker"
+
+    WorkflowEngine(db, settings, DemoProvider()).execute_job(replacement)
+    db.complete_job(replacement["id"], replacement["lease_owner"], replacement["lease_token"])
+    completed = db.get_run(run_id)
+    assert completed is not None
+    assert completed["status"] == "completed"
+    _, _, recovered_artifacts, _ = db.detail_parts(run_id)
+    assert any(item["kind"] == "test_result" for item in recovered_artifacts)
+    assert db.list_jobs(run_id)[-1]["status"] == "succeeded"
 
 
 def test_expired_apply_job_resumes_from_durable_diff_checkpoint(settings) -> None:

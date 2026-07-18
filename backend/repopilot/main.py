@@ -39,6 +39,7 @@ def create_app(settings: Settings | None = None, provider: ModelProvider | None 
     app.state.settings = settings
     app.state.db = db
     app.state.provider = provider
+    app.state.repositories = runtime.repositories
     app.state.engine = engine
     app.state.worker = worker
     app.include_router(router)

@@ -1,8 +1,8 @@
-# RepoPilot 产品定义（P1.0）
+# RepoPilot 产品定义（P1 基线 + P2 功能门）
 
 ## 1. 产品一句话
 
-RepoPilot 是一个面向本地安全示例仓库的多 Agent 软件交付工作台：它把自然语言需求转换为可批准的执行计划，在受控副本中生成补丁、执行测试、完成审查，并保存可追溯的时间线和交付报告。
+RepoPilot 是一个面向服务端登记仓库的多 Agent 软件交付工作台：它把自然语言需求转换为可批准的执行计划，在受控隔离工作区中生成补丁、执行测试、完成审查，并保存可追溯的时间线和交付报告。默认体验仍使用项目自带的安全示例仓库。
 
 ## 2. 用户与核心问题
 
@@ -32,16 +32,16 @@ RepoPilot 是一个面向本地安全示例仓库的多 Agent 软件交付工作
 
 - 不允许选择任意本地路径，不直接修改用户仓库，不提供通用远程代码执行。
 - 不做微服务、多租户、账号权限、SSO、Kubernetes、分布式队列或高可用。
-- 不自动提交、推送分支或创建 PR，不对原仓库做实久写入。
+- 不自动提交、推送分支或创建 PR，不对原仓库做持久写入。
 - 不提供任意 DAG 编辑器、自主 Agent 市场或长期记忆。
 - 不声称 Demo Model 代表真实模型质量，不将模型输出当作真实测试证据。
-- 不为所有语言和构建工具做通用适配；MVP 只覆盖内置示例仓库已登记的命令。
+- 不为所有语言和构建工具做通用适配；只执行每个服务端登记仓库的受控 pytest argv。
 
 ## 4. 关键产品决策
 
 ### 4.1 选择自建显式状态机
 
-MVP 使用单进程 FastAPI + SQLite + 自建显式状态机，不引入 LangGraph。理由：
+MVP 使用单体 FastAPI + SQLite + 自建显式状态机，不引入 LangGraph。单 Worker 默认内嵌，也可作为独立 OS 进程运行。理由：
 
 - 工作流是一条固定主链加一个有上限的修正环，分支数少，小型 reducer + transition table 足够。
 - 状态迁移、持久化时机和重试语义可直接在本项目中查看和测试，更适合简历演示“编排是如何工作的”。
@@ -50,7 +50,7 @@ MVP 使用单进程 FastAPI + SQLite + 自建显式状态机，不引入 LangGra
 
 ### 4.2 代码写入语义
 
-“人工批准”不等于允许修改原始示例仓库。创建运行时，系统只读项目自带的 `sample_repo`；计划批准只授权生成候选 Diff，Diff 批准才授权向 run 隔离副本写入绑定版本。项目不会回写原仓库。
+“人工批准”不等于允许修改原仓库。系统只接受服务端登记的 repository ID：默认 `sample_repo` 使用 run copy，管理员登记仓库使用固定 commit worktree。计划批准只授权生成候选 Diff，Diff 批准才授权向该 run 的隔离工作区写入绑定版本；项目不会回写源仓库。
 
 ## 5. 主流程
 
@@ -77,7 +77,7 @@ flowchart LR
 
 ### 6.1 新建任务页
 
-- 字段：需求（必填）、验收标准（可选）、内置示例仓库（MVP 固定为 `sample_repo`）。
+- 字段：需求（必填）、验收标准（可选）、仓库 ID。当前前端固定演示 `sample_repo`；管理员登记仓库可通过 API 使用。
 - 明示当前模型模式：`DeepSeek`、`OpenAI` 或 `SIMULATED MODEL`。
 - 提交后进入运行详情页；创建接口快速返回 `queued`，单 Worker 完成 Planner 后进入 `awaiting_approval`。
 
@@ -144,4 +144,4 @@ Demo、DeepSeek 和 OpenAI 运行必须按 provider mode 分开汇总，报告�
 - RepoPilot 为本地单用户演示工具，后端通过单 Worker 顺序执行；租约过期 job 可恢复，但不承诺外部模型请求 exactly-once。
 - Worker 默认与 API 同进程，也可作为单独 OS 进程运行；SQLite 是队列、checkpoint、审批、attempt 与 artifacts 的事实源。
 - 超时通过应用层 deadline 和子进程 timeout 实现，不依赖外部任务队列。
-- MVP 只有一个项目自带的 `sample_repo`；服务端 RepositoryCatalog 管理 ID 和仓库级命令白名单，并叠加全局文件/输出上限、固定 pytest argv 白名单和测试超时。
+- 默认只有项目自带的 `sample_repo`；服务端 RepositoryCatalog 可由管理员登记 trusted、pinned-commit worktree，并管理仓库级命令白名单与不可变容器 image。客户端不能提交 path/ref/command/image。

@@ -1,7 +1,8 @@
-.PHONY: setup setup-models setup-openai api worker web test build e2e eval
+.PHONY: setup setup-models setup-openai runner-image api worker web test build e2e eval
 
 UV_CACHE_DIR ?= $(CURDIR)/.cache/uv
 NPM_CONFIG_CACHE ?= $(CURDIR)/.cache/npm
+RUNNER_IMAGE_TAG ?= repopilot-pytest-runner:local
 
 setup:
 	cd backend && UV_CACHE_DIR="$(UV_CACHE_DIR)" uv sync --extra dev
@@ -11,6 +12,10 @@ setup-models:
 	cd backend && UV_CACHE_DIR="$(UV_CACHE_DIR)" uv sync --extra dev --extra openai
 
 setup-openai: setup-models
+
+runner-image:
+	docker build -t "$(RUNNER_IMAGE_TAG)" backend/runner
+	docker image inspect "$(RUNNER_IMAGE_TAG)" --format 'Use this immutable container_image: {{.Id}}'
 
 api:
 	cd backend && UV_CACHE_DIR="$(UV_CACHE_DIR)" uv run uvicorn repopilot.main:app --host 127.0.0.1 --port 8000

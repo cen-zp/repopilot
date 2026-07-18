@@ -79,6 +79,10 @@ class EvaluationRunner:
         self.engine = engine
 
     def run(self) -> EvaluationReport:
+        with self.engine.serialized_execution():
+            return self._run_serialized()
+
+    def _run_serialized(self) -> EvaluationReport:
         results: list[EvaluationTaskResult] = []
         for task in FIXED_TASKS:
             run_id = str(uuid.uuid4())

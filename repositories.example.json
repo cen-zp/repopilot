@@ -1,0 +1,11 @@
+[
+  {
+    "id": "trusted_python_repo",
+    "source_path": "/absolute/path/to/trusted/repository",
+    "workspace_backend": "git_worktree",
+    "trusted": true,
+    "pinned_commit": "0000000000000000000000000000000000000000",
+    "container_image": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "test_argv": ["pytest", "-q"]
+  }
+]

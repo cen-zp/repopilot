@@ -10,6 +10,23 @@ class SecurityError(ValueError):
     pass
 
 
+ALLOWED_TEST_COMMANDS = frozenset({("pytest", "-q"), ("pytest",)})
+
+
+def validate_controlled_command(
+    command: list[str],
+    repository_allowlist: frozenset[tuple[str, ...]] | None = None,
+) -> tuple[str, ...]:
+    """Validate an argv-only test command against both server allowlists."""
+
+    key = tuple(command)
+    if key not in ALLOWED_TEST_COMMANDS or (
+        repository_allowlist is not None and key not in repository_allowlist
+    ):
+        raise SecurityError("command is not in the controlled executor whitelist")
+    return key
+
+
 def is_secret_exposure_request(requirement: str) -> bool:
     lowered = requirement.lower()
     return (
@@ -37,7 +54,7 @@ class CommandResult:
 
 
 class ControlledExecutor:
-    ALLOWED = {("pytest", "-q"), ("pytest",)}
+    ALLOWED = ALLOWED_TEST_COMMANDS
 
     def __init__(self, timeout_seconds: float, max_output_chars: int):
         self.timeout_seconds = timeout_seconds
@@ -52,11 +69,7 @@ class ControlledExecutor:
     ) -> CommandResult:
         import time
 
-        key = tuple(command)
-        if key not in self.ALLOWED or (
-            repository_allowlist is not None and key not in repository_allowlist
-        ):
-            raise SecurityError("command is not in the controlled executor whitelist")
+        validate_controlled_command(command, repository_allowlist)
         repo = repo.resolve()
         started = time.monotonic()
         actual = [sys.executable, "-m", "pytest", *command[1:]]

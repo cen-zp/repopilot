@@ -7,6 +7,7 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
+from .prompt_files import collect_prompt_files
 from .schemas import (
     AgentName,
     DeveloperOutput,
@@ -184,7 +185,7 @@ class OpenAIProvider(ModelProvider):
         return self._parse(PlanOutput, "You are RepoPilot Planner. Produce a bounded plan for the bundled sample repository.", {"requirement": requirement, "acceptance_criteria": criteria, "repo_tree": repo_tree})
 
     def developer(self, requirement: str, plan: PlanOutput, repo: Path) -> ProviderResult:
-        files = {str(path.relative_to(repo)): path.read_text(encoding="utf-8") for path in repo.rglob("*") if path.is_file() and path.stat().st_size < 50_000 and ".pytest_cache" not in path.parts}
+        files = collect_prompt_files(repo)
         return self._parse(DeveloperOutput, "You are RepoPilot Developer. Return complete contents only for files to change. Paths must be relative. The suggested_test_command must be the JSON argv array [\"pytest\", \"-q\"], not a shell command string.", {"requirement": requirement, "plan": plan.model_dump(mode="json"), "files": files})
 
     def reviewer(self, requirement: str, criteria: list[str], diff: str, test_result: dict) -> ProviderResult:
@@ -246,7 +247,7 @@ class DeepSeekProvider(ModelProvider):
         return self._parse(PlanOutput, "You are RepoPilot Planner. Produce a bounded plan for the bundled sample repository.", {"requirement": requirement, "acceptance_criteria": criteria, "repo_tree": repo_tree})
 
     def developer(self, requirement: str, plan: PlanOutput, repo: Path) -> ProviderResult:
-        files = {str(path.relative_to(repo)): path.read_text(encoding="utf-8") for path in repo.rglob("*") if path.is_file() and path.stat().st_size < 50_000 and ".pytest_cache" not in path.parts}
+        files = collect_prompt_files(repo)
         return self._parse(DeveloperOutput, "You are RepoPilot Developer. Return complete contents only for files to change. Paths must be relative. The suggested_test_command must be the JSON argv array [\"pytest\", \"-q\"], not a shell command string.", {"requirement": requirement, "plan": plan.model_dump(mode="json"), "files": files})
 
     def reviewer(self, requirement: str, criteria: list[str], diff: str, test_result: dict) -> ProviderResult:
