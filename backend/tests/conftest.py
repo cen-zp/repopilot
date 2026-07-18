@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-from pathlib import Path
+import os
 import time
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+
+os.environ["MODEL_PROVIDER"] = "demo"
 
 from repopilot.config import Settings
 from repopilot.main import create_app

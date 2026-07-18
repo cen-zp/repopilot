@@ -1,5 +1,7 @@
 # RepoPilot
 
+[![CI](https://github.com/cen-zp/repopilot/actions/workflows/ci.yml/badge.svg)](https://github.com/cen-zp/repopilot/actions/workflows/ci.yml)
+
 RepoPilot 是一个可本地运行的多 Agent 软件需求分析与交付工作台。它把自然语言需求送入显式状态机，由 Planner、Developer、Test、Reviewer 和 Reporter 依次协作；计划和精确 Diff 分别经过人工批准，只有获批 Diff 才会写入每次运行的隔离工作区。
 
 > 当前是单用户本地 MVP。没有 API Key 时自动使用**确定性模拟模型 Provider**；模拟的是 Agent 决策内容，补丁生成后的文件写入、`pytest` 子进程、耗时和退出码仍会真实执行并留证。UI 和评测报告会明确标记模拟调用，不能据此宣称真实模型质量。
@@ -147,6 +149,8 @@ make test
 make build
 make e2e
 ```
+
+公开仓库的 `CI` workflow 会在 `main` push 和 Pull Request 上执行同一组后端覆盖率、前端生产构建与 Playwright 工作流 E2E。CI 使用 headless Chromium，本地 E2E 保留 Google Chrome；需要本机 Docker daemon 的 trusted-worktree smoke 仍作为独立验收命令运行。
 
 API 运行时执行固定评测：
 
